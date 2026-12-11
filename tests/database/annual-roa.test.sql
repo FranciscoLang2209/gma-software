@@ -81,6 +81,10 @@ select public.manage_commission('90000000-0000-0000-0000-000000000001','expected
 select public.manage_commission('90000000-0000-0000-0000-000000000002','expected','91000000-0000-0000-0000-000000000002',pg_temp.rate_input(2,'0.01'));
 select public.publish_roa_rate('92000000-0000-0000-0000-000000000001','90000000-0000-0000-0000-000000000001',null,'SINTETICO tasa comparable Q1');
 select pg_temp.assert_true(public.annual_roa_report(2024)->'total'->'quarters'->0 @> '{"fee_percent":null,"difference_bps":null,"rate_accounts":1,"missing_rate":3}', 'tasa parcial no compara subconjunto con total');
+select pg_temp.assert_true((public.annual_roa_report(2024)#>>'{total,quarters,0,matched_fee,difference_bps}')::numeric=10
+ and (public.annual_roa_report(2024)#>>'{total,quarters,0,matched_fee,roa_percent}')::numeric=0.6
+ and public.annual_roa_report(2024)#>>'{total,quarters,0,matched_fee,revenue_usd}'='150',
+ 'Fee parcial usa el ROA del mismo subconjunto con tasa');
 select public.publish_roa_rate('92000000-0000-0000-0000-000000000002','90000000-0000-0000-0000-000000000002',null,'SINTETICO tasa comparable Q1');
 select public.annual_roa_report(2024) fee_report \gset
 select pg_temp.assert_true((:'fee_report'::jsonb#>>'{total,quarters,0,fee_percent}')::numeric=0.875,'Fee ponderado por AUM, no promedio simple 0.75');
@@ -112,6 +116,8 @@ select pg_temp.seed('aum','2024-02-01',1,'[[2,"300000"]]');
 set local role authenticated;
 select public.annual_roa_report(2024,filters=>'{"account":["20000000-0000-0000-0000-000000000001"]}') missing \gset
 select pg_temp.assert_true(:'missing'::jsonb#>'{total,quarters,0}' @> '{"aum_average_usd":null,"roa_percent":null,"missing_aum":1,"status":"incomplete"}','mes intermedio faltante no es cero');
+select pg_temp.assert_true((:'missing'::jsonb#>>'{total,quarters,0,observed_aum_average_usd}')::numeric=100000
+ and :'missing'::jsonb#>'{total,quarters,0}' @> '{"aum_months":2,"matched_roa":null}', 'dos fotos quedan visibles y no alcanzan para un ROA trimestral');
 select pg_temp.assert_true(:'missing'::jsonb#>>'{total,quarters,1,status}'='calculable' and :'missing'::jsonb#>>'{total,annual,status}'='incomplete','trimestre completo conservado; anual no oculta hueco');
 select pg_temp.assert_true(public.annual_roa_report(2026,filters=>'{"account":["20000000-0000-0000-0000-000000000003"]}')->'total'->'quarters'->0 @> '{"aum_average_usd":null,"revenue_usd":"15","status":"incomplete"}','solo Revenue conservado');
 select pg_temp.assert_true(public.annual_roa_report(2026,filters=>'{"account":["20000000-0000-0000-0000-000000000005"]}')->'total'->'quarters'->0->>'roa_percent' is null,'importe nulo no se convierte en cero');
@@ -152,6 +158,7 @@ do $$ declare m date; begin
 end $$;
 set local role authenticated;
 select pg_temp.assert_true(public.annual_roa_report(2022)#>'{total,annual}' @> '{"status":"incomplete","roa_percent":null,"aum_average_usd":null}','Q3 completo sin Q1/Q2 no anualiza ignorando el hueco');
+select pg_temp.assert_true(public.annual_roa_report(2022)#>'{total,annual,matched_roa}'='null'::jsonb,'cohorte anual exige base en cada trimestre incluido');
 select pg_temp.assert_true(public.annual_roa_report(extract(year from current_date)::integer+1)#>'{total,quarters,0}' @> '{"status":"open_quarter","roa_percent":null,"color":"gray"}','trimestre abierto aunque se carguen tres meses por adelantado');
 -- Mismo contrato publicado para lector, sin fuentes/payloads privados.
 set local request.jwt.claim.sub='00000000-0000-0000-0000-000000000002';
@@ -166,6 +173,36 @@ select pg_temp.assert_true(not has_function_privilege('authenticated','app_priva
 set local request.jwt.claims='{"session_id":"ffffffff-ffff-ffff-ffff-ffffffffffff"}';
 set local role authenticated;
 select pg_temp.expect_error($q$select public.annual_roa_report(2024)$q$,'42501');
+reset role;
+
+-- Caso financiero obligatorio, con Revenue repetido y un ajuste preservado.
+set local request.jwt.claim.sub='00000000-0000-0000-0000-000000000001';
+set local request.jwt.claims='{"session_id":"00000000-0000-0000-0000-000000000001"}';
+update app_private.accounts set service='Brokerage' where id='20000000-0000-0000-0000-000000000001';
+update app_private.accounts set service='sin_clasificar' where id in (
+ '20000000-0000-0000-0000-000000000003','20000000-0000-0000-0000-000000000005');
+select pg_temp.seed('aum','2019-12-01',1,'[[5,"500"]]'); -- Sólo antecedente, fuera de la cifra anual observada.
+select pg_temp.seed('aum','2020-01-01',1,'[[1,"900000"]]');
+select pg_temp.seed('aum','2020-02-01',1,'[[1,"1000000"]]');
+select pg_temp.seed('aum','2020-03-01',1,'[[1,"1100000"]]');
+select pg_temp.seed('revenue','2020-01-01',1,'[[1,"400"],[1,"400"],[1,"-50"],[3,"9000"]]');
+select pg_temp.seed('revenue','2020-02-01',1,'[[1,"250"]]');
+select pg_temp.seed('revenue','2020-03-01',1,'[[1,"250"]]');
+set local role authenticated;
+select public.annual_roa_report(2020,filters=>'{"quarter":1}') partial_q \gset
+select pg_temp.assert_true((:'partial_q'::jsonb#>>'{total,quarters,0,observed_aum_average_usd}')::numeric=1000000
+ and (:'partial_q'::jsonb#>>'{total,quarters,0,matched_roa,roa_percent}')::numeric=0.50
+ and :'partial_q'::jsonb#>'{total,quarters,0,matched_roa}' @> '{"accounts":1,"excluded_accounts":2,"revenue_usd":"1250"}'
+ and :'partial_q'::jsonb->>'year_revenue_usd'='10250','ROA parcial alinea fuentes y preserva el Revenue de cuenta sin AUM en el total');
+select pg_temp.assert_true(:'partial_q'::jsonb#>>'{quality,unclassified_accounts}'='1'
+ and jsonb_array_length(:'partial_q'::jsonb->'monthly')=3,'clasificación cuenta sólo hechos observados y trimestre acota series');
+select public.annual_roa_report(2020,filters=>'{"service":["Brokerage"]}') brokerage_q \gset
+select pg_temp.assert_true((:'brokerage_q'::jsonb#>>'{total,quarters,0,aum_average_usd}')::numeric=1000000
+ and (:'brokerage_q'::jsonb#>>'{total,quarters,0,roa_percent}')::numeric=0.50
+ and :'brokerage_q'::jsonb#>'{total,quarters,0}' @> '{"revenue_usd":"1250","classification":"OK","color":"amber"}',
+ '900k/1M/1.1M y 1250 => AUM 1M, ROA 0.50% y Brokerage correcto');
+select pg_temp.assert_true(not has_function_privilege('authenticated','app_private.annual_roa_observed_cohort(jsonb,bigint,bigint,boolean,boolean,numeric)','EXECUTE'),'cohorte interna');
+select pg_temp.expect_error($q$select public.annual_roa_report(2020,filters=>'{"quarter":null}')$q$,'22023');
 reset role;
 rollback;
 \o

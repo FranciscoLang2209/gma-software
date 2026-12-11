@@ -32,7 +32,7 @@ export type ReconciliationProposal = {
   beforeAccountId: string | null;
   proposedAccountId: string | null;
   status: "matched" | "auto-resolved" | "needs review" | "unmatched" | "conflict";
-  rule: "exact_scoped" | "approved_alias" | "review_candidates" | "no_match" | "contradictory_identity";
+  rule: "exact_scoped" | "approved_alias" | "normalized_unique" | "review_candidates" | "no_match" | "contradictory_identity";
   reason: string;
   candidates: string[];
   evidence: { kind: "identifier" | "alias"; id: string; accountId: string; reason: string; approvedBy: string | null }[];
@@ -118,13 +118,15 @@ export function reconcileAccounts(records: readonly ReconciliationRecord[], cont
         reason: alias ? "Todas las referencias respaldadas; se reutiliza una equivalencia aprobada." : "Coincidencia literal acreditada por fuente, namespace y custodio." };
     }
     // Espacios/caso y nombres son sugerencias; nunca pasan al índice de resolución.
-    for (const ref of record.references) {
-      for (const entry of searchIndex.get(searchKey(ref)) ?? []) {
-        const other = entry.reference;
-        if (ref.source === other.source && ref.namespace === other.namespace
-          && (ref.custodianId === null || ref.custodianId.toLowerCase() === other.custodianId?.toLowerCase())
-          && textSearchKey(ref.original) === textSearchKey(other.original)) candidates.push(entry.accountId.toLowerCase());
-      }
+    const normalized = record.references.map(ref => (searchIndex.get(searchKey(ref)) ?? [])
+      .filter(entry => ref.custodianId === null || ref.custodianId.toLowerCase() === entry.reference.custodianId?.toLowerCase())
+      .map(entry => entry.accountId.toLowerCase()));
+    for (const ids of normalized) candidates.push(...ids);
+    const normalizedCandidates = sorted(candidates);
+    if (normalizedCandidates.length === 1 && (previous === null || previous === normalizedCandidates[0])
+      && record.references.every((ref, i) => ref.custodianId !== null && normalized[i].length > 0)) {
+      return { ...base, candidates: normalizedCandidates, status: "needs review", rule: "normalized_unique",
+        reason: "Candidato único por formato dentro de cada fuente, namespace y custodio. Validá los literales antes de aprobar el alias." };
     }
     if (record.name && textSearchKey(record.name)) for (const account of context.accounts) {
       if (account.name && textSearchKey(account.name) === textSearchKey(record.name)

@@ -13,12 +13,16 @@ export async function verifyAnnualRoa({request,appOrigin,sql}) {
  for m in select d::date from generate_series(date '2024-01-01',date '2024-12-01',interval '1 month')d loop
  perform pg_temp.seed('aum',m,1,'[[1,"100000"],[2,"300000"]]');
  perform pg_temp.seed('revenue',m,1,'[[1,"25"],[1,"25"],[2,"100"]]');
+ perform pg_temp.seed('aum',(m+interval '1 year')::date,2,jsonb_build_array(jsonb_build_array(7,900000+100000*((extract(month from m)::integer-1)%3))));
+ perform pg_temp.seed('revenue',(m+interval '1 year')::date,2,'[[7,"400"],[7,"25"]]');
+ perform pg_temp.seed('revenue',(m+interval '1 year')::date,1,'[[3,"1200"]]');
  end loop; end $$;`);
  const rateTest=readFileSync('tests/database/quarterly-roa.test.sql','utf8');
  const rateHelper=rateTest.slice(rateTest.indexOf('create function pg_temp.rate_input'),rateTest.indexOf('set local role authenticated;',rateTest.indexOf('create function pg_temp.rate_input')));
  sql(`set request.jwt.claim.sub='00000000-0000-0000-0000-000000000001';
  set request.jwt.claims='{"session_id":"00000000-0000-0000-0000-000000000001"}';
  update app_private.accounts set service='Advisory' where id in ('20000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002');
+ update app_private.accounts set service='Brokerage' where id='20000000-0000-0000-0000-000000000007';
  ${rateHelper}
  set role authenticated;
  do $$ declare q integer; a integer; event uuid; quarter date; begin
@@ -51,7 +55,7 @@ export async function verifyAnnualRoa({request,appOrigin,sql}) {
  assert.equal(binary.status,200);assert.match(binary.headers.get('content-type'),/spreadsheetml/);
  const bytes=Buffer.from(await binary.arrayBuffer());
  const exact=await readSheet(bytes,'Decimales exactos');
- assert.equal(exact[1][2],report.rows[0].quarters[0].aum_average_usd??'N/D');
+ assert.equal(exact[1][2],report.rows[0].quarters[0].aum_average_usd??report.rows[0].quarters[0].observed_aum_average_usd??'N/D');
  assert.equal(exact[1][3],report.rows[0].quarters[0].revenue_usd??'N/D');
  const consolidated=exact.filter(row=>row[0]==='Total consolidado · todas las entidades');
  assert.equal(consolidated.length,4);
@@ -60,5 +64,21 @@ export async function verifyAnnualRoa({request,appOrigin,sql}) {
  const noPeriod=await (await request('/rentabilidad')).text();assert.ok(noPeriod.includes('Elegí un año'));
  assert.ok((await (await request('/rentabilidad?anio=1900')).text()).includes('Sin datos publicados para el año'));
  assert.ok((await (await request('/rentabilidad?anio=2026&cuenta=eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee')).text()).includes('Sin datos para los filtros seleccionados'));
+ const quarterPath='/api/rentabilidad/anual?anio=2025&periodo=2&agrupar=custodian';
+ const q2=await (await request(quarterPath)).json();
+ assert.equal(q2.formula_version,'annual_roa_v2');
+ assert.equal(q2.monthly.length,3);assert.equal(q2.monthly[0].period,'2025-04-01');
+ assert.equal(q2.year_revenue_usd,'4875');
+ assert.equal(q2.total.quarters[1].matched_roa.revenue_usd,'1275');
+ assert.equal(q2.total.quarters[1].roa_percent,null);
+ assert.equal(q2.total.quarters[1].matched_roa.accounts,1);
+ assert.equal((await request(quarterPath.replace('periodo=2','periodo=0'))).status,400);
+ const quarterBytes=Buffer.from(await (await request(quarterPath+'&formato=xlsx&revision='+q2.revision)).arrayBuffer());
+ const quarterExact=await readSheet(quarterBytes,'Decimales exactos');
+ const quarterTotal=quarterExact.find(row=>row[0]==='Total consolidado · todas las entidades');
+ assert.equal(quarterTotal[1],'Q2');
+ assert.equal(quarterTotal[4],q2.total.quarters[1].matched_roa.roa_percent);
+ const quarterHTML=await (await request(quarterPath.replace('/api/rentabilidad/anual','/rentabilidad'))).text();
+ assert.ok(quarterHTML.includes('ROA parcial')&&quarterHTML.includes('AUM disponible en 3 de 3 meses'));
  console.log('OK ROA anual HTTP: roles, cuatro trimestres, filtros múltiples, estados, revisión y Excel con cifras idénticas a API/UI.');
 }

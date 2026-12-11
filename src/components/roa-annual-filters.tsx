@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Button } from "@radix-ui/themes";
 import { Select } from "./ui/select";
-import { ANNUAL_DIMENSIONS, ANNUAL_FILTERS, DEFAULT_TOLERANCE_BPS, FILTER_LABELS, type AnnualReport } from "@/lib/roa/annual/contracts";
+import { ANNUAL_DIMENSIONS, ANNUAL_FILTERS, DEFAULT_TOLERANCE_BPS, FILTER_LABELS, annualHref, type AnnualReport } from "@/lib/roa/annual/contracts";
 import { textSearchKey } from "@/lib/data/normalization";
 
 function MultiChoice({ name, options, selected, onChange }: { name: keyof typeof ANNUAL_FILTERS; options: { id: string; label: string }[]; selected: string[]; onChange: (value: string[]) => void }) {
@@ -61,6 +62,7 @@ export function AnnualRoaFilters({ query, report }: { query: string; report?: An
     startTransition(() => router.push(`/rentabilidad?${next}`));
   }}>
     <label>Año<input name="anio" type="number" required min={1900} max={9998} value={params.get("anio") ?? ""} onChange={e => update("anio", e.target.value)} placeholder="Seleccionar año" /></label>
+    <label>Trimestre<Select aria-label="Trimestre" name="periodo" value={params.get("periodo") ?? ""} onChange={e => update("periodo", e.target.value)}><option value="">Todos</option>{[1, 2, 3, 4].map(q => <option key={q} value={q}>Q{q}</option>)}</Select></label>
     <label>Base de equipo, FA y cliente<Select aria-label="Base de equipo, FA y cliente" name="base" value={params.get("base") ?? "historica"} onChange={e => update("base", e.target.value)}><option value="historica">Asignaciones con vigencia</option><option value="referencia">Referencias REF actuales</option></Select></label>
     {Object.entries(ANNUAL_FILTERS).map(([name, dimension]) => <MultiChoice key={`${name}-${params.get("base") ?? "historica"}`} name={name as keyof typeof ANNUAL_FILTERS} options={options[dimension] ?? []} selected={params.getAll(name)} onChange={entries => update(name, entries)} />)}
     <label>Agrupar por<Select aria-label="Agrupar por" name="agrupar" value={params.get("agrupar") ?? "total"} onChange={e => update("agrupar", e.target.value)}>{Object.entries(ANNUAL_DIMENSIONS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select></label>
@@ -68,6 +70,16 @@ export function AnnualRoaFilters({ query, report }: { query: string; report?: An
     <div className="report-actions"><Button type="submit" disabled={pending} highContrast>{pending ? "Consultando…" : "Aplicar filtros"}</Button><a href="/rentabilidad">Limpiar filtros</a></div>
   </form><p role="status" aria-live="polite">{message || "Los filtros seleccionan el universo. Agrupar por cambia las filas. Selecciones de una misma dimensión se combinan con O; entre dimensiones, con Y."}</p>
   <small>{params.get("base") === "referencia" ? "REF usa etiquetas de la foto publicada actual; no representa identidades de personas ni asignaciones históricas." : "Equipo y FA al cierre de cada mes. Cliente y servicio actuales, sin historia fechada."}</small>
+  {report && <div className="annual-filter-chips" aria-label="Filtros activos">
+    {Object.entries(ANNUAL_FILTERS).flatMap(([name, dimension]) => {
+      const applied = new URLSearchParams(query);
+      const ids = applied.getAll(name);
+      return ids.map(id => {
+        const label = report.options[dimension]?.find(o => o.id === id)?.label ?? id;
+        return <Link key={`${name}-${id}`} href={annualHref(applied, { [name]: ids.filter(value => value !== id) })} aria-label={`Quitar ${label}`}>{label} ×</Link>;
+      });
+    })}
+  </div>}
   {params.has("ref_snapshot") && <p>También se conserva una selección REF heredada del enlace. Limpiar filtros elimina esa selección.</p>}
   </section>;
 }

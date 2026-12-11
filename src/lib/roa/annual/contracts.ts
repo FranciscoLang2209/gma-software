@@ -7,6 +7,13 @@ export const ANNUAL_FILTERS = { equipo: "team", custodio: "custodian", comercial
 export const FILTER_LABELS = { equipo: "Equipo comercial", custodio: "Custodio", comercial: "Financial Advisor (FA)", cuenta: "Cuenta", cliente: "Cliente", servicio: "Tipo de servicio" } as const;
 export const STATUS_LABELS = { calculable: "Calculable · provisional", incomplete: "Datos incompletos", zero_aum: "AUM igual a cero", negative_aum: "AUM negativo", no_data: "Sin datos", open_quarter: "Trimestre abierto" } as const;
 export type AnnualGroup = keyof typeof ANNUAL_DIMENSIONS;
+export type AnnualCohort = {
+  accounts: number; excluded_accounts: number; account_months: number; excluded_account_months: number;
+  aum_average_usd: string; revenue_usd: string; roa_percent: string;
+  observed_aum_coverage_percent: string | null;
+  fee_percent: string | null; difference_bps: string | null;
+  color: AnnualMetric["color"]; classification: string;
+};
 export type AnnualMetric = {
   aum_sum_usd: string | null; aum_average_usd: string | null; revenue_usd: string | null;
   roa_percent: string | null; fee_percent: string | null; difference_bps: string | null;
@@ -17,25 +24,31 @@ export type AnnualMetric = {
   unassigned_team: number; unassigned_advisor: number; unassigned_client: number;
   advisory_accounts: number; rate_accounts: number; rate_account_coverage_percent: string | null; rate_aum_coverage_percent: string | null;
   missing_rate: number; obsolete_rate: number; has_negative_aum: boolean;
+  observed_aum_average_usd?: string | null; aum_months?: number; revenue_months?: number;
+  matched_roa?: AnnualCohort | null; matched_fee?: AnnualCohort | null;
 };
 export type AnnualEntity = { key: string; label: string; quarters: AnnualMetric[]; annual: AnnualMetric };
 export type AnnualParameters = {
-  report_year: number; filters: { basis: "historica" | "referencia"; reference_snapshot?: string; reference?: ReferenceFilters } & Partial<Record<typeof ANNUAL_FILTERS[keyof typeof ANNUAL_FILTERS], string[]>>;
+  report_year: number; filters: { basis: "historica" | "referencia"; reference_snapshot?: string; reference?: ReferenceFilters; quarter?: number } & Partial<Record<typeof ANNUAL_FILTERS[keyof typeof ANNUAL_FILTERS], string[]>>;
   group_by: AnnualGroup; page_size: number; page_offset: number; sort_by: string; sort_direction: "asc" | "desc";
   expected_revision: string | null; tolerance_bps: string;
 };
 export type AnnualReport = {
-  revision: string; formula_version: "annual_roa_v1"; year: number; filters: AnnualParameters["filters"];
+  revision: string; formula_version: "annual_roa_v1" | "annual_roa_v2"; year: number; filters: AnnualParameters["filters"];
   basis: "historica" | "referencia"; reference_snapshot: string | null; group_by: AnnualGroup; tolerance_bps: string;
   period_months: number; total: AnnualEntity; year_revenue_usd: string | null;
   options: Partial<Record<typeof ANNUAL_FILTERS[keyof typeof ANNUAL_FILTERS], { id: string; label: string }[]>>;
   rows: AnnualEntity[]; row_count: number; offset: number; limit: number; sort_by: string; sort_direction: "asc" | "desc";
   quality: { state: "no_published_data" | "no_filter_matches" | "observed"; unclassified_accounts: number; expected_coverage: string; rate_basis: string; dimension_basis: string };
   coverage: { period: string; custodian_id: string; source: string; published: boolean }[];
+  published_at?: string | null;
+  services?: AnnualEntity[];
+  monthly?: { period: string; aum_usd: string | null; revenue_usd: string | null; aum_accounts: number; missing_aum: number; missing_revenue: number }[];
+  observed_aum_average_usd?: string | null;
 };
 export const DEFAULT_TOLERANCE_BPS = "5";
 export function parseAnnualParameters(params: URLSearchParams): AnnualParameters {
-  const allowed = ["anio", "base", "foto_ref", "agrupar", "limite", "offset", "orden", "direccion", "revision", "tolerancia", "formato", ...Object.keys(ANNUAL_FILTERS), ...REFERENCE_PARAMETERS];
+  const allowed = ["anio", "periodo", "base", "foto_ref", "agrupar", "limite", "offset", "orden", "direccion", "revision", "tolerancia", "formato", ...Object.keys(ANNUAL_FILTERS), ...REFERENCE_PARAMETERS];
   for (const key of params.keys()) {
     if (!allowed.includes(key) || (!(Object.hasOwn(ANNUAL_FILTERS, key)) && params.getAll(key).length !== 1)) throw new Error("Filtro desconocido o repetido.");
   }
@@ -48,6 +61,7 @@ export function parseAnnualParameters(params: URLSearchParams): AnnualParameters
   const basis = params.get("base") ?? "historica";
   if (basis !== "historica" && basis !== "referencia") throw new Error("Base de atribución inválida.");
   const filters: AnnualParameters["filters"] = { basis };
+  if (params.has("periodo")) filters.quarter = integer("periodo", 1, 4);
   for (const [key, dimension] of Object.entries(ANNUAL_FILTERS)) {
     const entries = params.getAll(key);
     if (!entries.length) continue;
@@ -72,6 +86,7 @@ export function parseAnnualParameters(params: URLSearchParams): AnnualParameters
   if (!(Object.hasOwn(ANNUAL_DIMENSIONS, group))) throw new Error("Agrupación inválida.");
   const sort = params.get("orden") ?? "label";
   if (sort !== "label" && !/^(aum|revenue|roa|fee|difference)_q[1-4]$/.test(sort)) throw new Error("Orden inválido.");
+  const effectiveSort = sort !== "label" && filters.quarter ? sort.replace(/[1-4]$/, String(filters.quarter)) : sort;
   const direction = params.get("direccion") ?? "asc";
   if (direction !== "asc" && direction !== "desc") throw new Error("Dirección inválida.");
   const tolerance = params.get("tolerancia") ?? DEFAULT_TOLERANCE_BPS;
@@ -82,7 +97,7 @@ export function parseAnnualParameters(params: URLSearchParams): AnnualParameters
   if (offset > 0 && !revision) throw new Error("La paginación requiere revisión.");
   const format = params.get("formato");
   if (format !== null && format !== "xlsx") throw new Error("Formato no permitido.");
-  return { report_year: integer("anio", 1900, 9998), filters, group_by: group as AnnualGroup, page_size: integer("limite", 1, 250, 25), page_offset: offset, sort_by: sort, sort_direction: direction, expected_revision: revision, tolerance_bps: tolerance };
+  return { report_year: integer("anio", 1900, 9998), filters, group_by: group as AnnualGroup, page_size: integer("limite", 1, 250, 25), page_offset: offset, sort_by: effectiveSort, sort_direction: direction, expected_revision: revision, tolerance_bps: tolerance };
 }
 export function annualSearch(search: Search) {
   const params = new URLSearchParams();
@@ -99,5 +114,31 @@ export function annualHref(params: URLSearchParams, changes: Record<string, stri
   return `${path}?${next}`;
 }
 export function metricCoverage(m: AnnualMetric) {
-  return `${STATUS_LABELS[m.status]}. ${m.accounts} cuentas. Sin AUM/Revenue: ${m.missing_aum}/${m.missing_revenue} cuenta-meses; importes nulos: ${m.null_aum}/${m.null_revenue}. Tasas: ${m.rate_accounts}/${m.advisory_accounts} cuentas Advisory con alguna tasa; sin tasa/obsoleta: ${m.missing_rate}/${m.obsolete_rate} cuenta-meses. Sin equipo/FA/cliente: ${m.unassigned_team}/${m.unassigned_advisor}/${m.unassigned_client} cuenta-meses.`;
+  const observed = m.aum_months === undefined ? "" : ` AUM con valores en ${m.aum_months} de ${m.months} meses; Revenue en ${m.revenue_months}.`;
+  const matched = m.matched_roa ? ` Base ROA: ${m.matched_roa.accounts} cuentas, ${m.matched_roa.account_months} cuenta-meses y ${m.matched_roa.excluded_account_months} cuenta-meses fuera de la base.` : "";
+  return `${metricStatus(m)}. ${m.accounts} cuentas.${observed}${matched} Sin filas AUM/Revenue: ${m.missing_aum}/${m.missing_revenue} cuenta-meses; con importes ausentes: ${m.null_aum}/${m.null_revenue}. Tasas ausentes/obsoletas: ${m.missing_rate}/${m.obsolete_rate} cuenta-meses. Sin equipo/FA/cliente: ${m.unassigned_team}/${m.unassigned_advisor}/${m.unassigned_client} cuenta-meses.`;
+}
+
+export const metricStatus = (m: AnnualMetric) => m.roa_percent === null && m.matched_roa ? "ROA parcial" : STATUS_LABELS[m.status];
+
+export function displayedMetric(m: AnnualMetric) {
+  return {
+    aum_average_usd: m.aum_average_usd ?? m.observed_aum_average_usd ?? null,
+    revenue_usd: m.revenue_usd,
+    roa_percent: m.roa_percent ?? m.matched_roa?.roa_percent ?? null,
+    fee_percent: m.matched_fee?.fee_percent ?? m.fee_percent,
+    difference_bps: m.difference_bps ?? m.matched_fee?.difference_bps ?? null,
+    color: m.roa_percent !== null ? m.color : m.matched_roa?.color ?? m.color,
+    classification: m.roa_percent !== null ? m.classification : m.matched_roa?.classification ?? m.classification,
+  };
+}
+
+export function includesAdvisory(report: AnnualReport) {
+  return report.services
+    ? report.services.some(service => service.key === "Advisory")
+    : !(report.filters.service?.length === 1 && report.filters.service[0] === "Brokerage");
+}
+
+export function reportQuarters(report: AnnualReport) {
+  return report.filters.quarter ? [report.filters.quarter] : [1, 2, 3, 4];
 }

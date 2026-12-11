@@ -24,6 +24,8 @@ export async function verifyAnnualRoaBrowser({page,appOrigin,artifacts}) {
  await page.setViewportSize({width:1440,height:1000});
  await page.getByRole('button',{name:'Comparar entidades',exact:true}).click();
  assert.ok(await page.locator('.annual-comparison-list li').count()>0);
+ await page.getByLabel('Comparar por',{exact:true}).selectOption('revenue_usd');
+ assert.match(await page.locator('.annual-comparison-list li').first().textContent(),/USD/);
  await page.getByRole('button',{name:'Revenue trimestral',exact:true}).click();
  await page.getByRole('link',{name:'Ordenar AUM promedio · USD Q1',exact:true}).click();
  await page.waitForURL(url=>url.searchParams.get('orden')==='aum_q1');await page.waitForLoadState('networkidle');
@@ -46,9 +48,15 @@ export async function verifyAnnualRoaBrowser({page,appOrigin,artifacts}) {
  assert.equal(new URL(page.url()).searchParams.get('anio'),'2024');
  assert.equal(new URL(page.url()).searchParams.getAll('cuenta').length,1);
  // Brokerage muestra referencias, oculta Fee en matriz/XLSX (ver pruebas de archivo).
- await page.goto(appOrigin+'/rentabilidad?anio=2024&servicio=Brokerage');await page.waitForLoadState('networkidle');
+ await page.goto(appOrigin+'/rentabilidad?anio=2025&periodo=2&servicio=Brokerage');await page.waitForLoadState('networkidle');
  await page.locator('.annual-matrix').waitFor();
  assert.equal(await page.locator('.annual-matrix thead tr:first-child th').count(),4);
+ assert.equal(await page.locator('.annual-matrix thead tr:nth-child(2) th').count(),3);
+ await page.getByRole('link',{name:'Quitar Brokerage',exact:true}).click();
+ await page.waitForURL(url=>!url.searchParams.has('servicio'));await page.waitForLoadState('networkidle');
+ assert.equal(new URL(page.url()).searchParams.get('periodo'),'2');
+ await page.getByText('ROA parcial',{exact:true}).first().waitFor();
+ await page.screenshot({path:join(artifacts,'partial-coverage-1440.png'),fullPage:true});
  await page.goto(appOrigin+'/rentabilidad?anio=1900');await page.waitForLoadState('networkidle');
  await page.getByRole('heading',{name:'Sin datos publicados para el año',exact:true}).waitFor();
  console.log('OK navegador anual: 1440/390, gráficos, matriz fija, orden, descarga, multiselección, agrupación, año, Brokerage y vacío. Capturas: '+artifacts);

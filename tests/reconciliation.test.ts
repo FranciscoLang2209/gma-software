@@ -51,12 +51,19 @@ test("alias aprobado: evidencia/autor obligatorios, pendientes y revocados no re
 test("normalizar espacios/caso o nombres solo sugiere; custodio ausente nunca resuelve", () => {
   const whitespace = run(record(ref(" 000123 ")));
   assert.equal(whitespace.status, "needs review");
+  assert.equal(whitespace.rule, "normalized_unique");
   assert.equal(whitespace.proposedAccountId, null);
   assert.deepEqual(whitespace.candidates, [id(1)]);
   const missingCustodian = run(record(ref("000123", null)));
   assert.equal(missingCustodian.status, "needs review");
   assert.equal(missingCustodian.proposedAccountId, null);
   assert.deepEqual(missingCustodian.candidates, [id(1), id(2)]);
+  const collision = context();
+  collision.identifiers = [...collision.identifiers, { id: id(33), accountId: id(3), reference: ref("000123 "), evidence: "SINTETICO: literal distinto" }];
+  const ambiguous = run(record(ref(" 000123 ")), collision);
+  assert.equal(ambiguous.rule, "review_candidates");
+  assert.equal(ambiguous.proposedAccountId, null);
+  assert.deepEqual(ambiguous.candidates, [id(1), id(3)]);
   const named = run({ ...record(ref("UNKNOWN")), name: " cliente  SINTÉTICO " });
   assert.equal(named.status, "needs review");
   assert.equal(named.proposedAccountId, null);

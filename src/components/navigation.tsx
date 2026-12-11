@@ -9,8 +9,10 @@ const sections = [
   ["/analisis-comercial", "Análisis comercial", ChartNoAxesCombined],
   ["/rentabilidad", "Rentabilidad / ROA", ChartNoAxesCombined],
   ["/cuentas", "Cuentas", Wallet],
-  ["/importaciones", "Importaciones", Upload],
   ["/comisiones", "Comisiones", GitCompareArrows],
+] as const;
+const dataSections = [
+  ["/importaciones", "Importaciones", Upload],
   ["/correspondencias", "Correspondencias", GitCompareArrows],
   ["/calidad-datos", "Calidad de datos", GitCompareArrows],
   ["/configuracion", "Configuración", Settings2],
@@ -25,19 +27,14 @@ export function Navigation({ role }: { role: "admin" | "reader" }) {
     if (value) filters.set(key, value);
   }
   const roaFilters = new URLSearchParams();
-  for (const key of ["anio", "trimestre", "custodio", "equipo", "comercial", "cliente", "cuenta"]) {
-    const value = search.get(key); if (value) roaFilters.set(key, value);
+  for (const key of ["anio", "periodo", "trimestre", "custodio", "equipo", "comercial", "cliente", "cuenta", "base", "foto_ref"]) {
+    for (const value of search.getAll(key)) roaFilters.append(key, value);
   }
-  const service = search.get("servicio");
-  if (service && ["Advisory", "Brokerage", "sin_clasificar"].includes(service)) roaFilters.set("servicio", service);
-  return (
-    <nav aria-label="Navegación principal" className="navigation">
-      {sections
-        .filter(
-          ([href]) =>
-            role === "admin" ||
-            !["/importaciones", "/correspondencias", "/comisiones", "/calidad-datos"].includes(href),
-        )
+  for (const service of search.getAll("servicio")) {
+    if (["Advisory", "Brokerage", "sin_clasificar"].includes(service)) roaFilters.append("servicio", service);
+  }
+  const links = (items: ReadonlyArray<(typeof sections)[number] | (typeof dataSections)[number]>) =>
+    items.filter(([href]) => role === "admin" || ["/", "/analisis-comercial", "/rentabilidad", "/cuentas", "/configuracion"].includes(href))
         .map(([href, label, Icon]) => (
           <Link
             key={href}
@@ -47,7 +44,17 @@ export function Navigation({ role }: { role: "admin" | "reader" }) {
             <Icon size={18} aria-hidden="true" strokeWidth={1.7} />
             <span>{label}</span><ChevronRight size={14} className="nav-chevron" aria-hidden="true" />
           </Link>
-        ))}
+        ));
+  return (
+    <nav aria-label="Navegación principal" className="navigation">
+      <div className="navigation-group" role="group" aria-label="Análisis del negocio">
+        <span className="navigation-group-title" aria-hidden="true">Análisis del negocio</span>
+        {links(sections)}
+      </div>
+      <div className="navigation-group" role="group" aria-label="Administración de datos">
+        <span className="navigation-group-title" aria-hidden="true">Administración de datos</span>
+        {links(dataSections)}
+      </div>
     </nav>
   );
 }

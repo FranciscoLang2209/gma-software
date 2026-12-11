@@ -72,9 +72,9 @@ export default async function QualityPage({searchParams}:{searchParams:Promise<S
      {r.source==="master"&&<p><Link href={"/importaciones?modo=master"+(r.review_upload_id&&UUID.test(r.review_upload_id)?"&archivo="+r.review_upload_id:"")}>Revisar Master y sus tasas</Link></p>}
      {r.source==="ref"&&<p>Snapshot publicado: para corregirlo hace falta una revisión versionada del REF con sus fuentes privadas. No se edita esta foto. {r.review_upload_id&&<a href={"/api/importaciones/historicas/"+r.review_upload_id+"?original=1&reference=1"}>Descargar REF original privado</a>}</p>}
      {r.stage==="identifier"&&<p>Compará custodio, namespace y evidencia original. Cambiar relaciones publicadas requiere el dry-run revisado y su reparación versionada; no se fusionan desde este diagnóstico.</p>}
-     {r.source==="accounts"&&<p><Link href="/configuracion?entidad=accounts">Revisar cuenta con vista previa y motivo</Link></p>}
+     {r.source==="accounts"&&<p><Link href={r.account_id?"/configuracion?entidad=accounts&editar="+r.account_id:"/configuracion?entidad=accounts"}>Revisar cuenta con vista previa y motivo</Link></p>}
      {r.source==="commissions"&&<p><Link href="/comisiones?vista=conciliaciones">Abrir revisión de Comisiones</Link></p>}
-     {r.stage==="coverage"&&<p>Falta una foto, movimiento o importe de este cuenta-mes observado. Revisá las fuentes y el alcance antes de importar; ausencia no confirma actividad cero.</p>}
+     {r.stage==="coverage"&&<p>Revisá la foto de AUM y los movimientos de Revenue del mes. {r.period&&r.account_id&&<Link href={`/rentabilidad?anio=${r.period.slice(0,4)}&periodo=${Math.ceil(Number(r.period.slice(5,7))/3)}&cuenta=${r.account_id}#meses`}>Ver importes conocidos y cobertura de la cuenta</Link>}</p>}
      {r.stage==="preparation"&&r.source==="revenue"&&r.status==="needs_resolution"&&r.batch_id&&r.row_id&&<QualityAliasAction batchId={r.batch_id} rowId={r.row_id} resetHref={reset}/>}
     </article>)}
    </>}
