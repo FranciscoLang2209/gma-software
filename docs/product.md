@@ -1,5 +1,11 @@
 # App Papá — Producto
 
+> Reporte anual ROA (2026-12-11): `/rentabilidad?anio=…` muestra Q1–Q4,
+> matriz financiera, filtros múltiples/dependientes, agrupación independiente,
+> Fee/desvío Advisory, umbrales Brokerage e indicador anual recalculado.
+> XLSX con cobertura y decimales exactos. Migración aplicada en GMA.
+> Conciliación económica real pendiente. Ver [annual-roa.md](annual-roa.md).
+
 > Fase 10 (2026-11-25): QA final de estados vacíos, filtros, importaciones,
 > métricas y permisos; timeouts de Calidad y fechas corregidos. Nueve migraciones
 > aplicadas, originales conservados. Ver [QA final](data-quality-final-qa.md).

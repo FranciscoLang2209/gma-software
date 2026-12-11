@@ -1,5 +1,37 @@
 # App Papá — Decisiones y pendientes
 
+## Reporte anual de ROA — 2026-12-11
+
+El pedido actual autoriza implementar la matriz anual, indicadores, clasificación
+Advisory por desvío y Brokerage por umbrales, filtros múltiples/dependientes y
+XLSX. Supera para este reporte las restricciones anteriores de sólo comparar
+trimestres sin indicador anual/exportación. Se conserva la API trimestral
+existente y el AUM al cierre de los demás módulos.
+
+- Una RPC anual, fuentes agregadas independientemente antes de relacionar;
+  fórmulas/colores numeric centralizados en helper privado. Sin dependencia nueva.
+- Base por defecto: asignaciones fechadas de equipo/FA; cliente/servicio actuales.
+  Base REF opcional y explícita para etiquetas actuales; no acredita identidades
+  ni historia. Selecciones ligadas a foto publicada con conflicto al cambiarla.
+- Anual = Q1 hasta último trimestre cerrado con registros filtrados. AUM promedio
+  por stocks mensuales y ROA desde bases financieras; huecos impiden el ratio.
+  Menos de 12 meses se identifica como anualizado. Revenue conocido del año
+  incluye Q1–Q4 y puede ser parcial.
+- Fee/desvío requieren misma población Advisory, fotos y tasas suficientes;
+  conjuntos mixtos sin comparación. Versiones por cuenta/trimestre vigentes y
+  no invalidadas, sin arrastrar una tasa actual ni inventar cambios intratrimestrales.
+- Tolerancia Advisory provisional de 5 bps por consulta, configurable 0–100;
+  queda pendiente validación del negocio. Brokerage 0,40%/0,60% inclusivos al medio.
+- XLSX bajo revisión y un snapshot, todas las entidades hasta 10.000; sobre ese
+  límite se rechaza la descarga para acotar filtros. Decimales exactos como texto
+  adicional por limitación numérica de Excel. Sin fórmulas en celdas importadas.
+- El dueño autorizó aplicar la migración anual en GMA y publicar a main. La
+  versión registrada en Supabase es `20261211135239`. La completitud y la
+  idoneidad económica siguen pendientes de validación con los archivos reales.
+
+Detalle y evidencia: [annual-roa.md](annual-roa.md).
+
+
 ## Comisiones en el QA final — 2026-11-26
 
 La lectura del dashboard se hace una vez y conserva el guard explícito de 10.000;

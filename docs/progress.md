@@ -1,5 +1,49 @@
 # App Papá — Progreso
 
+## Reporte anual de rentabilidad — implementación local, 2026-12-11
+
+Completada la solicitud de reporte anual en `/rentabilidad?anio=…`: Q1–Q4,
+filtros múltiples/dependientes por servicio, equipo, custodio, FA, cuenta y cliente,
+selector Agrupar por independiente y base histórica o REF actual explícita.
+Tarjetas, gráfico combinado ROA/Fee (referencias 0,40%/0,60% para Brokerage),
+evolución/comparación y matriz con encabezados/columna fija, orden, paginación,
+totales recalculados y profundización en entidad/cuenta. Enlaces con trimestre
+conservan el detalle previo; las métricas de cierre de otros módulos no cambian.
+
+RPC anual de una lectura y helper decimal compartido por todas las salidas.
+Advisory compara la misma población con tasas publicadas del trimestre,
+invalidaciones y tolerancia configurable de 5 bps iniciales. Anual recalculado
+sobre stocks/ingresos desde Q1 al último trimestre cerrado observado; huecos
+bloquean ratios. Revenue conocido anual mantiene los cuatro trimestres y su
+aviso de parcialidad. XLSX de todas las entidades con revisión, colores, formatos,
+cobertura y hoja de decimales exactos; límite explícito 10.000 sin truncamiento.
+
+103 unitarias, lint/typecheck/build, suite SQL completa con operador sin
+SUPERUSER, concurrencia/restauración y circuito HTTP integral correctos.
+Ampliación SQL específica de seis filtros/FA/equipos correcta. Capacidad:
+800 cuentas ×12 meses; consulta anual ~470 ms y exportación ~503 ms locales
+bajo 8 s, sin promesa remota. Chrome admin/lector 1440/390 correcto: gráficos,
+matriz fija, filtros/grupos, orden, descarga y vacíos; cero errores JavaScript.
+Capturas sólo sintéticas en
+`/Users/franciscolang/Documents/ChatGPT/App Papa/QA/roa-anual-2026-12-11/`.
+Auditoría, contrato, fórmulas, archivos, comandos y límites: [annual-roa.md](annual-roa.md).
+
+Supabase registró la migración anual como `20261211135239_annual_roa_report.sql`
+en el proyecto GMA autorizado, compartido por Preview y Production. Se alineó
+el nombre local con el historial remoto. Coinciden las 43 versiones y la huella
+MD5 del SQL. Los recuentos y huellas de 18.800 filas de AUM, 17.893 de Revenue,
+2.624 tasas y 658 alcances activos son iguales antes y después. Se verificaron
+propietario y permisos de las funciones, retiro de privilegios transitorios y
+rechazo de la RPC sin sesión. El asesor de seguridad conserva el aviso previo
+de protección de contraseñas filtradas. El dueño autorizó publicar a `main`.
+
+Próximo prompt sugerido: «Conciliá un año del reporte contra los Excel privados,
+por custodio y cuenta. Revisá la cobertura observada y la idoneidad de
+Payout broker para Advisory y Brokerage». Siguen pendientes la tolerancia de
+5 bps, la clasificación histórica de cliente y servicio y las tasas
+intratrimestrales.
+
+
 ## Cierre del recorrido real y Comisiones — 2026-11-26
 
 El commit 3cad1bc se pusheó a main, con controles de secretos correctos, y quedó

@@ -1,5 +1,14 @@
 # Migraciones de App Papá
 
+Reporte anual de rentabilidad, 2026-12-11. Migración aplicada en GMA como
+`20261211135239_annual_roa_report.sql`. Crea funciones de cálculo decimal y una
+RPC de lectura anual para filtros, agrupación, cuatro trimestres y paginación.
+La función pública usa los permisos del invocador y el cálculo privado usa el
+ejecutor existente, sujeto a RLS. El SQL coincide con el registro remoto.
+Las pruebas cubrieron el operador sin SUPERUSER, roles y RLS. El historial
+local y remoto suma 43 versiones. [Contrato](../../docs/annual-roa.md).
+
+
 Cierre 2026-11-26: aplicada también
 20261126002949_commission_dashboard_single_pass.sql; total 42/42 versiones.
 Dashboard de Comisiones lee una vez el conjunto bajo el lector admin interno;

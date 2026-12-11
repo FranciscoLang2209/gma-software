@@ -1,0 +1,172 @@
+-- SINTÉTICO: mismos permisos y fuentes publicados, sin muestras reales ni accesos remotos.
+\ir query-fixture.sql
+update app_private.accounts set service=case when id in ('20000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002') then 'Advisory' else 'Brokerage' end;
+do $$ declare m date; begin
+ for m in select d::date from generate_series(date '2024-01-01',date '2024-12-01',interval '1 month') d loop
+  perform pg_temp.seed('aum',m,1,jsonb_build_array(jsonb_build_array(1,case when m<date '2024-04-01' then '100000' else '200000' end),jsonb_build_array(2,'300000')));
+  perform pg_temp.seed('revenue',m,1,'[[1,"25"],[1,"25"],[2,"100"]]');
+ end loop;
+end $$;
+set local role authenticated;
+select public.annual_roa_report(2024,filters=>'{"service":["Advisory"]}',group_by=>'account') annual \gset
+select pg_temp.assert_true(jsonb_array_length(:'annual'::jsonb->'total'->'quarters')=4,'cuatro trimestres sin detalle histórico en cliente');
+select pg_temp.assert_true((:'annual'::jsonb#>>'{total,quarters,0,aum_average_usd}')::numeric=400000,'promedio de stocks consolidados, no promedio de filas');
+select pg_temp.assert_true(:'annual'::jsonb#>>'{total,quarters,0,revenue_usd}'='450','múltiples ingresos idénticos legítimos, sin multiplicar por AUM/aliases');
+select pg_temp.assert_true((:'annual'::jsonb#>>'{total,quarters,0,roa_percent}')::numeric=0.45,'ROA trimestral anualizado');
+select pg_temp.assert_true((:'annual'::jsonb#>>'{total,annual,aum_average_usd}')::numeric=475000,'promedio anual de doce stocks, no cierre ni suma');
+select pg_temp.assert_true((:'annual'::jsonb#>>'{total,annual,roa_percent}')::numeric=1800*100/475000::numeric,'ROA anual recalculado, no promedio de cuatro ROA');
+select pg_temp.assert_true(:'annual'::jsonb->>'period_months'='12' and :'annual'::jsonb->>'year_revenue_usd'='1800','período anual e ingresos');
+select pg_temp.assert_true((select sum((x#>>'{quarters,0,revenue_usd}')::numeric) from jsonb_array_elements(:'annual'::jsonb->'rows')x)=450,'total desde bases subyacentes');
+-- Equivalencia con el motor trimestral previo, preservado para sus clientes.
+do $$ declare q integer; old jsonb; new jsonb; begin
+ for q in 1..4 loop
+  old:=public.quarterly_roa_report(2024,q,service_filter=>'Advisory');
+  new:=public.annual_roa_report(2024,filters=>'{"service":["Advisory"]}')->'total'->'quarters'->(q-1);
+  perform pg_temp.assert_true((new->>'aum_average_usd')::numeric=(old#>>'{total,aum_average_usd}')::numeric,'promedio igual al trimestral');
+  perform pg_temp.assert_true((new->>'roa_percent')::numeric=(old#>>'{total,roa_percent}')::numeric,'ROA igual al trimestral');
+ end loop;
+end $$;
+-- Todas las agrupaciones y filtros combinados.
+do $$ declare dimension text; report jsonb; begin
+ foreach dimension in array array['total','custodian','team','advisor','client','account'] loop
+  report:=public.annual_roa_report(2024,group_by=>dimension,page_size=>250);
+  perform pg_temp.assert_true((select sum((x#>>'{quarters,0,aum_sum_usd}')::numeric) from jsonb_array_elements(report->'rows')x)=1200000,'AUM aditivo por '||dimension);
+  perform pg_temp.assert_true((select sum((x#>>'{quarters,0,revenue_usd}')::numeric) from jsonb_array_elements(report->'rows')x)=450,'Revenue aditivo por '||dimension);
+ end loop;
+end $$;
+select pg_temp.assert_true(public.annual_roa_report(2024,filters=>'{"account":["20000000-0000-0000-0000-000000000001","20000000-0000-0000-0000-000000000002"],"custodian":["10000000-0000-0000-0000-000000000001"],"client":["40000000-0000-0000-0000-000000000001"]}')->'total'->'quarters'->0->>'revenue_usd'='450','OR en dimensión; AND entre dimensiones');
+select pg_temp.assert_true(public.annual_roa_report(2024,filters=>'{"custodian":["10000000-0000-0000-0000-000000000002"]}')->'quality'->>'state'='no_filter_matches','filtro sin coincidencias');
+select pg_temp.assert_true(public.annual_roa_report(1900)->'quality'->>'state'='no_published_data','año sin datos distinto de filtro vacío');
+select pg_temp.assert_true(jsonb_array_length(public.annual_roa_report(2024,filters=>'{"account":["20000000-0000-0000-0000-000000000001"]}')->'options'->'custodian')=1,'opciones dependientes');
+select pg_temp.assert_true(jsonb_array_length(public.annual_roa_report(2024,filters=>'{"account":["20000000-0000-0000-0000-000000000001"]}')->'options'->'account')=2,'opciones excluyen solo su propio filtro');
+select pg_temp.assert_true(public.annual_roa_report(2026,filters=>'{"team":["50000000-0000-0000-0000-000000000001"],"advisor":["30000000-0000-0000-0000-000000000001"],"client":["40000000-0000-0000-0000-000000000001"],"account":["20000000-0000-0000-0000-000000000001"],"custodian":["10000000-0000-0000-0000-000000000001"],"service":["Advisory"]}')#>'{total,quarters,0}' @>
+ '{"aum_sum_usd":"100","revenue_usd":"10","account_months":1,"missing_aum":0}','FA y equipo al cierre mensual, seis filtros combinados, mes excluido no se imputa faltante');
+select pg_temp.assert_true(public.annual_roa_report(2026,filters=>'{"team":["50000000-0000-0000-0000-000000000001","50000000-0000-0000-0000-000000000002"],"account":["20000000-0000-0000-0000-000000000001"]}')#>'{total,quarters,0}' @>
+ '{"aum_sum_usd":"220","revenue_usd":"22","account_months":2}','múltiples equipos respetan vigencias sin multiplicar hechos');
+select public.annual_roa_report(2024,group_by=>'account',page_size=>1,sort_by=>'aum_q1',sort_direction=>'desc') page \gset
+select pg_temp.assert_true(:'page'::jsonb#>>'{rows,0,key}'='20000000-0000-0000-0000-000000000002','orden decimal global antes de paginación');
+select pg_temp.assert_true(public.annual_roa_report(2024,group_by=>'account',page_size=>1,page_offset=>1,sort_by=>'aum_q1',sort_direction=>'desc',expected_revision=>:'page'::jsonb->>'revision')->'total'=:'page'::jsonb->'total','totales independientes de página');
+select pg_temp.expect_error($q$select public.annual_roa_report(2024,expected_revision=>'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')$q$,'40001');
+select pg_temp.expect_error($q$select public.annual_roa_report(2024,filters=>'{"unknown":[]}')$q$,'22023');
+select pg_temp.expect_error($q$select public.annual_roa_report(2024,filters=>'{"account":[null]}')$q$,'22023');
+select pg_temp.expect_error($q$select public.annual_roa_report(2024,filters=>'{"basis":"referencia","team":["1"]}')$q$,'22023');
+reset role;
+-- Helper decimal: exactitud a ambos lados de todos los umbrales, tolerancia configurable.
+select pg_temp.assert_true(app_private.annual_roa_metric('{"s":300000,"revenue":112.5,"account_months":3,"aum_rows":3,"revenue_rows":1,"advisory_only":true,"weighted_rate":1500}',3,true,5) @>
+ '{"color":"amber","classification":"Dentro de tolerancia"}','-5 bps inclusivo');
+select pg_temp.assert_true(app_private.annual_roa_metric('{"s":300000,"revenue":112.49999999999999999999999,"account_months":3,"aum_rows":3,"revenue_rows":1,"advisory_only":true,"weighted_rate":1500}',3,true,5)->>'color'='red','menos de -5 bps sin redondear');
+select pg_temp.assert_true(app_private.annual_roa_metric('{"s":300000,"revenue":125,"account_months":3,"aum_rows":3,"revenue_rows":1,"advisory_only":true,"weighted_rate":1500}',3,true,5)->>'color'='green','igual al Fee verde');
+select pg_temp.assert_true(app_private.annual_roa_metric('{"s":300000,"revenue":112.5,"account_months":3,"aum_rows":3,"revenue_rows":1,"advisory_only":true,"weighted_rate":1500}',3,true,4)->>'color'='red','tolerancia configurable cambia clasificación');
+do $$ declare v numeric; expected text; metric jsonb; begin
+ for v,expected in select * from (values(99.99999999999999999999999::numeric,'red'),(100::numeric,'amber'),(150::numeric,'amber'),(150.00000000000000000000001::numeric,'green'),(0::numeric,'red'),(-10::numeric,'red'))t(v,c) loop
+  metric:=app_private.annual_roa_metric(jsonb_build_object('s',300000,'revenue',v,'account_months',3,'aum_rows',3,'revenue_rows',1,'brokerage_only',true),3,true,5);
+  perform pg_temp.assert_true(metric->>'color'=expected,'clasificación Brokerage decimal '||v);
+ end loop;
+end $$;
+reset role;
+create function pg_temp.rate_input(a integer,rate text default '0.005') returns jsonb language sql as $$
+ select jsonb_build_object('account_id',('20000000-0000-0000-0000-00000000000'||a),'custodian_id','10000000-0000-0000-0000-000000000001',
+ 'component_key','base','quarter','2024-01-01','cutoff','2023-12-31','cutoff_evidence','SINTÉTICO: foto aplicable Q1',
+ 'broker','Broker SINTETICO','owner','Beneficiario SINTETICO','fee_type','Advisory SINTETICO','basis','gross','balance','100000','annual_rate',rate,
+ 'rate_evidence_status','confirmed_for_quarter','rate_evidence','SINTÉTICO Q1 completo','fee_rule','balance_annual_div4_v1','fee_rule_evidence','SINTÉTICO',
+ 'eligibility_confirmed',true,'source_file','SINTETICO.xlsx','source_sheet','SINTETICO','source_row',1,'file_sha256',repeat('a',64),
+ 'balance_header','Balance','normalization_evidence','SINTÉTICO proporción anual','account_evidence','SINTÉTICO UUID/custodio','reason','Revisión SINTÉTICA',
+ 'original_cells',jsonb_build_object('Balance','100000','Adv Fee / Retro',rate,'Owner Name payout','Beneficiario SINTETICO','Broker','Broker SINTETICO',
+ 'Fee type','Advisory SINTETICO','Gross anua USD',null,'ACCOUNT','000001','IP',null,'IP Des',null,'NAME','SINTETICO','Status','SINTETICO',
+ 'Net annual USD',null,'Payout final REP',null,'Final REP',null));
+$$;
+
+set local role authenticated;
+select public.manage_commission('90000000-0000-0000-0000-000000000001','expected','91000000-0000-0000-0000-000000000001',pg_temp.rate_input(1));
+select public.manage_commission('90000000-0000-0000-0000-000000000002','expected','91000000-0000-0000-0000-000000000002',pg_temp.rate_input(2,'0.01'));
+select public.publish_roa_rate('92000000-0000-0000-0000-000000000001','90000000-0000-0000-0000-000000000001',null,'SINTETICO tasa comparable Q1');
+select pg_temp.assert_true(public.annual_roa_report(2024)->'total'->'quarters'->0 @> '{"fee_percent":null,"difference_bps":null,"rate_accounts":1,"missing_rate":3}', 'tasa parcial no compara subconjunto con total');
+select public.publish_roa_rate('92000000-0000-0000-0000-000000000002','90000000-0000-0000-0000-000000000002',null,'SINTETICO tasa comparable Q1');
+select public.annual_roa_report(2024) fee_report \gset
+select pg_temp.assert_true((:'fee_report'::jsonb#>>'{total,quarters,0,fee_percent}')::numeric=0.875,'Fee ponderado por AUM, no promedio simple 0.75');
+select pg_temp.assert_true((:'fee_report'::jsonb#>>'{total,quarters,0,difference_bps}')::numeric=-42.5,'desvío exacto en bps');
+select pg_temp.assert_true(:'fee_report'::jsonb#>>'{total,quarters,0,color}'='red' and :'fee_report'::jsonb#>>'{total,quarters,1,fee_percent}' is null,'clasificación Advisory y sin arrastre de tasas Q1 a Q2');
+select pg_temp.assert_true(:'fee_report'::jsonb#>>'{total,quarters,0,rate_aum_coverage_percent}'='100.0000000000000000','cobertura de AUM con tasa');
+select public.manage_commission('90000000-0000-0000-0000-000000000003','expected','91000000-0000-0000-0000-000000000001',pg_temp.rate_input(1,'0.006')||'{"previous_id":"90000000-0000-0000-0000-000000000001"}');
+select pg_temp.assert_true(public.annual_roa_report(2024)->'total'->'quarters'->0 @> '{"fee_percent":null,"difference_bps":null,"obsolete_rate":3,"color":"gray"}','tasa invalidada sin fallback');
+select pg_temp.expect_error(format('select public.annual_roa_report(2024,expected_revision=>%L)',:'fee_report'::jsonb->>'revision'),'40001');
+reset role;
+-- Base REF: agrupación de etiquetas explícita, no identidad ni historia inventada.
+insert into app_private.import_uploads(id,file_name,file_hash,file_size,storage_object_path,options,manifest,created_by)
+values('93000000-0000-0000-0000-000000000001','SINTETICO.xlsx',repeat('a',64),1,'SINTETICO','{}','{}',auth.uid());
+insert into app_private.reference_snapshots(id,upload_id,file_hash,payload_hash,source_sheet,source_uploader,approval_evidence)
+values('94000000-0000-0000-0000-000000000001','93000000-0000-0000-0000-000000000001',repeat('a',64),'SINTETICO','SINTETICO',auth.uid(),'SINTETICO: foto revisada');
+insert into app_private.reference_snapshot_rows(snapshot_id,source_row,account_id,custodian_id,client_label,advisor_label,team_label,group_error)
+select '94000000-0000-0000-0000-000000000001',i,('20000000-0000-0000-0000-00000000000'||i)::uuid,
+'10000000-0000-0000-0000-000000000001','Cliente REF SINTETICO','FA REF SINTETICO',case when i=1 then 'Equipo A REF SINTETICO' else 'Equipo B REF SINTETICO' end,false from generate_series(1,2)i;
+insert into app_private.reference_snapshot_head values(true,'94000000-0000-0000-0000-000000000001');
+set local role authenticated;
+select public.annual_roa_report(2024,filters=>'{"basis":"referencia","team":["1"],"reference_snapshot":"94000000-0000-0000-0000-000000000001"}',group_by=>'custodian') ref_report \gset
+select pg_temp.assert_true(:'ref_report'::jsonb#>>'{total,quarters,0,revenue_usd}'='150','equipo REF filtra UUID explícitos; sin joins por etiqueta a hechos');
+select pg_temp.assert_true(jsonb_array_length(:'ref_report'::jsonb#>'{options,account}')=1,'opciones combinadas REF y cuenta');
+select pg_temp.assert_true(public.annual_roa_report(2024,filters=>'{"basis":"referencia","client":["1"],"reference_snapshot":"94000000-0000-0000-0000-000000000001"}',group_by=>'client')->>'row_count'='1','agrupa etiquetas cliente REF separado de UUID');
+select pg_temp.expect_error($q$select public.annual_roa_report(2024,filters=>'{"basis":"referencia","reference_snapshot":"94000000-0000-0000-0000-000000000002"}')$q$,'40001');
+reset role;
+-- Un mes ausente bloquea promedio y ROA; no contamina otros trimestres.
+select pg_temp.seed('aum','2024-02-01',1,'[[2,"300000"]]');
+set local role authenticated;
+select public.annual_roa_report(2024,filters=>'{"account":["20000000-0000-0000-0000-000000000001"]}') missing \gset
+select pg_temp.assert_true(:'missing'::jsonb#>'{total,quarters,0}' @> '{"aum_average_usd":null,"roa_percent":null,"missing_aum":1,"status":"incomplete"}','mes intermedio faltante no es cero');
+select pg_temp.assert_true(:'missing'::jsonb#>>'{total,quarters,1,status}'='calculable' and :'missing'::jsonb#>>'{total,annual,status}'='incomplete','trimestre completo conservado; anual no oculta hueco');
+select pg_temp.assert_true(public.annual_roa_report(2026,filters=>'{"account":["20000000-0000-0000-0000-000000000003"]}')->'total'->'quarters'->0 @> '{"aum_average_usd":null,"revenue_usd":"15","status":"incomplete"}','solo Revenue conservado');
+select pg_temp.assert_true(public.annual_roa_report(2026,filters=>'{"account":["20000000-0000-0000-0000-000000000005"]}')->'total'->'quarters'->0->>'roa_percent' is null,'importe nulo no se convierte en cero');
+reset role;
+select pg_temp.seed('aum','2023-01-01',1,'[[1,"0"]]');
+select pg_temp.seed('aum','2023-02-01',1,'[[1,"0"]]');
+select pg_temp.seed('aum','2023-03-01',1,'[[1,"0"]]');
+select pg_temp.seed('revenue','2023-01-01',1,'[[1,"0"]]');
+select pg_temp.seed('revenue','2023-02-01',1,'[[1,"0"]]');
+select pg_temp.seed('revenue','2023-03-01',1,'[[1,"0"]]');
+set local role authenticated;
+select pg_temp.assert_true(public.annual_roa_report(2023)->'total'->'quarters'->0 @> '{"status":"zero_aum","revenue_usd":"0","roa_percent":null}','cero legítimo con AUM cero no calculable');
+select public.annual_roa_report(2023) partial \gset
+select pg_temp.assert_true(:'partial'::jsonb->>'period_months'='3','último trimestre cerrado observado');
+reset role;
+-- Revenue cero sobre AUM positivo sí produce ROA 0, sin confundir con ausencia.
+reset role;
+do $$ declare m date; begin
+ for m in select d::date from generate_series(date '2023-01-01',date '2023-03-01',interval '1 month')d loop
+  perform pg_temp.seed('aum',m,1,'[[1,"100000"]]');
+ end loop;
+end $$;
+set local role authenticated;
+select pg_temp.assert_true(public.annual_roa_report(2023)->'total'->'quarters'->0 @> '{"status":"calculable","revenue_usd":"0"}'
+ and (public.annual_roa_report(2023)#>>'{total,quarters,0,roa_percent}')::numeric=0,'cero observado calculable');
+-- La comparación de roles usa el nuevo snapshot, no el anterior a la corrección.
+select public.annual_roa_report(2023) partial \gset
+reset role;
+do $$ declare m date; begin
+ for m in select d::date from generate_series(date '2022-07-01',date '2022-09-01',interval '1 month')d loop
+  perform pg_temp.seed('aum',m,1,'[[1,"100000"]]');
+  perform pg_temp.seed('revenue',m,1,'[[1,"0"]]');
+ end loop;
+ for m in select d::date from generate_series(make_date(extract(year from current_date)::integer+1,1,1),make_date(extract(year from current_date)::integer+1,3,1),interval '1 month')d loop
+  perform pg_temp.seed('aum',m,1,'[[1,"100000"]]');
+  perform pg_temp.seed('revenue',m,1,'[[1,"0"]]');
+ end loop;
+end $$;
+set local role authenticated;
+select pg_temp.assert_true(public.annual_roa_report(2022)#>'{total,annual}' @> '{"status":"incomplete","roa_percent":null,"aum_average_usd":null}','Q3 completo sin Q1/Q2 no anualiza ignorando el hueco');
+select pg_temp.assert_true(public.annual_roa_report(extract(year from current_date)::integer+1)#>'{total,quarters,0}' @> '{"status":"open_quarter","roa_percent":null,"color":"gray"}','trimestre abierto aunque se carguen tres meses por adelantado');
+-- Mismo contrato publicado para lector, sin fuentes/payloads privados.
+set local request.jwt.claim.sub='00000000-0000-0000-0000-000000000002';
+set local request.jwt.claims='{"session_id":"00000000-0000-0000-0000-000000000002"}';
+set local role authenticated;
+select pg_temp.assert_true(public.annual_roa_report(2023)=:'partial'::jsonb,'lector recibe misma proyección publicada');
+select pg_temp.assert_true(position('SECRETO' in public.annual_roa_report(2023)::text)=0,'sin payload privado');
+reset role;
+select pg_temp.assert_true(not has_function_privilege('anon','public.annual_roa_report(integer,jsonb,text,integer,integer,text,text,text,numeric)','EXECUTE'),'anónimo sin RPC');
+select pg_temp.assert_true(not has_function_privilege('service_role','public.annual_roa_report(integer,jsonb,text,integer,integer,text,text,text,numeric)','EXECUTE'),'sin uso de service_role');
+select pg_temp.assert_true(not has_function_privilege('authenticated','app_private.annual_roa_metric(jsonb,integer,boolean,numeric)','EXECUTE'),'helper interno');
+set local request.jwt.claims='{"session_id":"ffffffff-ffff-ffff-ffff-ffffffffffff"}';
+set local role authenticated;
+select pg_temp.expect_error($q$select public.annual_roa_report(2024)$q$,'42501');
+reset role;
+rollback;
+\o
+\echo 'OK ROA anual: cuatro trimestres, promedio, ratios, filtros, opciones, grupos, orden, revisión, estados, umbrales y permisos.'

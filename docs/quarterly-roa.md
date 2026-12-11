@@ -1,5 +1,11 @@
 # ROA trimestral — backend local
 
+> Ampliación anual (2026-12-11): el pedido actual incorpora matriz Q1–Q4,
+> filtros múltiples, clasificación Advisory por bps e indicador anual y Excel.
+> [annual-roa.md](annual-roa.md) documenta el nuevo contrato y su migración
+> aplicada en GMA. Las restricciones de exportación/indicador anual de este documento
+> describen la API trimestral anterior, que conserva su compatibilidad.
+
 Implementado el 2026-11-19, por solicitud posterior al [plan](quarterly-roa-implementation-plan.md).
 Al cierre de esa etapa solo había backend/motor financiero. La interfaz posterior
 se documenta a continuación; CSV sigue fuera del contrato actual.

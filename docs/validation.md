@@ -1,5 +1,30 @@
 # Validación — evidencia local y pendientes
 
+## Reporte anual de ROA — 2026-12-11
+
+103/103 unitarias y lint/typecheck/build correctos. Suite SQL completa correcta,
+con migraciones por operador no SUPERUSER, permisos, concurrencia y restauración.
+Reporte anual: promedio consolidado, múltiples ingresos, proporciones/porcentajes,
+Fee ponderado, bps y todos los límites exactos, seis grupos y seis filtros
+combinados, REF/historia diferenciados, opciones dependientes, orden/paginación,
+N/D/cero, huecos, trimestre abierto y tasas faltantes/obsoletas. Ampliaciones
+adicionales del test anual verificadas en clúster aislado.
+
+800 cuentas ×12 meses: anual paginado ~470 ms, exportación SQL completa ~503 ms,
+ambos bajo 8 s locales. HTTP integral Next→PostgreSQL correcto con Auth/Storage
+sintéticos, módulos anteriores y nuevo reporte/XLSX con iguales cifras. Chrome
+real admin/lector 1440/390 correcto, gráficos, scroll/columna fija, filtros,
+agrupación, orden, descarga, Brokerage/vacío; cero errores JavaScript. Ajuste
+visual de ancho de columna móvil verificado en el último recorrido.
+
+Capturas sintéticas: `/Users/franciscolang/Documents/ChatGPT/App Papa/QA/roa-anual-2026-12-11/`.
+Comandos, metodología, límites y archivos en [annual-roa.md](annual-roa.md).
+GMA registró la migración `20261211135239`. Se verificaron por catálogo los
+permisos de las tres funciones y se comprobó el rechazo sin sesión. Se
+compararon huellas de AUM, Revenue, tasas y publicaciones activas antes y después.
+La conciliación económica con los Excel reales sigue pendiente.
+
+
 ## Comisiones y cierre de QA real — 2026-11-26
 
 Corregido timeout real de Comisiones: una lectura del conjunto, conserva límites

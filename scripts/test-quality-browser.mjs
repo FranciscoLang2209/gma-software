@@ -1,3 +1,4 @@
+import {verifyAnnualRoaBrowser} from "./test-annual-roa-browser.mjs";
 // SINTÉTICO y aislado: este runner sólo acepta el arnés PostgreSQL/Next local.
 import assert from "node:assert/strict";
 import {mkdtempSync,writeFileSync} from "node:fs";
@@ -5,7 +6,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
 
-export async function verifyQualityBrowser({appOrigin,readerLogin,adminLogin}) {
+export async function verifyQualityBrowser({appOrigin,readerLogin,adminLogin,annualOnly=false}) {
  const app=new URL(appOrigin);
  assert.equal(app.hostname,"127.0.0.1");
  for(const url of [readerLogin,adminLogin])assert.equal(new URL(url).hostname,"127.0.0.1");
@@ -32,6 +33,15 @@ export async function verifyQualityBrowser({appOrigin,readerLogin,adminLogin}) {
    checked.push(name);
   }
   await page.goto(readerLogin);
+  await verifyAnnualRoaBrowser({page,appOrigin,artifacts});
+  if(annualOnly) {
+   await page.goto(adminLogin);await page.goto(appOrigin+"/rentabilidad?anio=2024&agrupar=account");await page.waitForLoadState("networkidle");
+   await page.getByRole("heading",{name:"Matriz de rentabilidad trimestral",exact:true}).waitFor();
+   assert.equal(await page.getByRole("link",{name:"Revisar calidad de datos",exact:true}).count(),1);
+   assert.deepEqual(errors,[]);
+   writeFileSync(join(artifacts,"annual-result.json"),JSON.stringify({synthetic:true,widths:[1440,390],roles:["reader","admin"],errors},null,2));
+   console.log("OK Chrome anual admin/lector, cero errores JS. Artefactos: "+artifacts);return;
+  }
   await visit("/?"+range,"Resumen ejecutivo","reader-summary");
   await visit("/analisis-comercial?"+range,"Análisis comercial","reader-commercial");
   await visit("/cuentas?"+range,"Directorio de cuentas","reader-accounts");
@@ -84,5 +94,9 @@ export async function verifyQualityBrowser({appOrigin,readerLogin,adminLogin}) {
   assert.deepEqual(errors,[]);
   writeFileSync(join(artifacts,"result.json"),JSON.stringify({synthetic:true,checked,widths:[1440,390],errors,financialMetricsUnchanged:true},null,2));
   console.log("OK Chrome QA integral: "+checked.length+" vistas × 1440/390, roles, vacíos, historial, preview/confirmación y finanzas intactas. Artefactos sintéticos: "+artifacts);
+ }catch(error){
+  const pages=browser.contexts().flatMap(c=>c.pages());
+  if(pages[0]) {writeFileSync(join(artifacts,"failure.html"),await pages[0].content());await pages[0].screenshot({path:join(artifacts,"failure.png"),fullPage:true});}
+  console.error("Artefactos de fallo SINTETICO: "+artifacts);throw error;
  }finally{await browser.close();}
 }

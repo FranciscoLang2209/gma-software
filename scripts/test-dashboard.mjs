@@ -1,3 +1,4 @@
+import { verifyAnnualRoa } from "./test-annual-roa-http.mjs";
 import { verifyReferenceFilters } from "./test-reference-filters-http.mjs";
 import { verifyDataQuality } from "./test-data-quality-http.mjs";
 import { verifyAvailability } from "./test-availability-http.mjs";
@@ -34,6 +35,7 @@ const user = { id: sub, aud: "authenticated", role: "authenticated", email: "rea
 const adminSub = "00000000-0000-0000-0000-000000000001";
 const adminToken = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub: adminSub, role: "authenticated", aud: "authenticated", exp: Math.floor(Date.now() / 1000) + 3600, session_id: adminSub })}.c3ludGhldGlj`;
 const signatures = {
+  annual_roa_report: "report_year integer,filters jsonb,group_by text,page_size integer,page_offset integer,sort_by text,sort_direction text,expected_revision text,tolerance_bps numeric",
   aggregate_report: "month_from date,month_to date,custodian uuid,team uuid,advisor uuid,client uuid,account uuid,service_filter text,group_by text,page_size integer,page_offset integer,expected_revision text",
   account_directory: "month_from date,month_to date,custodian uuid,team uuid,advisor uuid,client uuid,account uuid,service_filter text,search_text text,sort_by text,page_size integer,page_offset integer,expected_revision text",
   account_detail: "target_id uuid,month_from date,month_to date,team uuid,advisor uuid,page_size integer,page_offset integer,expected_revision text,custodian uuid,client uuid,service_filter text",
@@ -132,7 +134,7 @@ try {
     const rpc = req.url.split("/").at(-1);
     if (Object.hasOwn(signatures, rpc)) {
       const chunks = []; for await (const c of req) chunks.push(c);
-      if (["aggregate_report", "quarterly_roa_report", "aggregate_report_ref", "quarterly_roa_report_ref", "quality_report"].includes(rpc) && reportTimeout) { res.writeHead(500); return res.end(JSON.stringify({ code: "57014", message: "SYNTHETIC PRIVATE TIMEOUT" })); }
+      if (["aggregate_report", "quarterly_roa_report", "aggregate_report_ref", "quarterly_roa_report_ref", "annual_roa_report", "quality_report"].includes(rpc) && reportTimeout) { res.writeHead(500); return res.end(JSON.stringify({ code: "57014", message: "SYNTHETIC PRIVATE TIMEOUT" })); }
       if (failure) { res.writeHead(503); return res.end('{"message":"SYNTHETIC PRIVATE FAILURE"}'); }
       try {
         const defaults = rpc === "manage_model" ? { entity: null, target_id: null, input: {}, reason: null, review_id: null, page_offset: 0 } : {};
@@ -178,6 +180,9 @@ try {
     return { name: pair.slice(0, separator), value: pair.slice(separator + 1) };
   });
   assert.ok(adminCookies.length > 0, "login emite cookies SSR usadas en todo el circuito admin");
+  if (process.argv.includes("--annual-only")) {
+    await verifyAnnualRoa({request,appOrigin,sql});
+  } else {
   const base = "desde=2026-01&hasta=2026-02";
   const account = "20000000-0000-0000-0000-000000000001";
   const report = await (await request(`/api/consultas?${base}&cuenta=${account}`)).json();
@@ -240,6 +245,7 @@ try {
   if (!process.argv.includes("--reference-only") && !process.argv.includes("--quality-only") && !process.argv.includes("--availability-only")) {
   await verifyCommissions({ request, appOrigin, sql });
   await verifyRoa({ request, appOrigin, sql });
+  await verifyAnnualRoa({ request, appOrigin, sql });
   await verifyImportWorkflow({ request, appOrigin, sql, asRole, adminSub, sub, interruptStorage: () => { failNextStorageWrite = true; }, interruptHistory: () => { failNextHistoryRegistration = true; } });
   await verifyMaster({ request, appOrigin, sql, interruptStorage: () => { failNextStorageWrite = true; } });
   }
@@ -268,8 +274,9 @@ try {
   const failed = await (await request(`/?${base}`)).text(); assert.ok(failed.includes("Consulta no disponible") && !failed.includes("SYNTHETIC PRIVATE FAILURE")); failure = false;
   assert.ok(!appOutput.includes("Error:"), appOutput);
   console.log("OK: Next → RPC → PostgreSQL → HTML/API; 120/22, global119/38, ranking, cuentas, ceros, historia, originales por rol, administración revisada, auditoría, faltantes y errores.");
+  }
   if(process.argv.includes("--browser")) {
-    await verifyQualityBrowser({appOrigin,readerLogin:backendUrl+"/fixture-login",adminLogin:backendUrl+"/fixture-login-admin"});
+    await verifyQualityBrowser({appOrigin,readerLogin:backendUrl+"/fixture-login",adminLogin:backendUrl+"/fixture-login-admin",annualOnly:process.argv.includes("--annual-only")});
     assert.ok(!appOutput.includes("Error:"), appOutput);
   }
   if (process.argv.includes("--serve")) {

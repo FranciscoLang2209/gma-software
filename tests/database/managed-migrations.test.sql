@@ -42,3 +42,14 @@ do $$ begin
  assert not has_table_privilege('authenticated','app_private.commission_events','INSERT');
  assert not has_table_privilege('authenticated','app_private.commission_events','UPDATE');
 end $$;
+
+-- Reporte anual bajo el mismo ejecutor y el mismo operador administrado.
+do $$ begin
+ assert (select not prosecdef and provolatile='s' from pg_proc where oid='public.annual_roa_report(integer,jsonb,text,integer,integer,text,text,text,numeric)'::regprocedure);
+ assert (select pg_get_userbyid(proowner)='app_papa_executor' and prosecdef and 'search_path=""'=any(proconfig) from pg_proc
+  where oid='app_private.annual_roa_report(integer,jsonb,text,integer,integer,text,text,text,numeric)'::regprocedure);
+ assert not has_function_privilege('anon','public.annual_roa_report(integer,jsonb,text,integer,integer,text,text,text,numeric)','EXECUTE');
+ assert not has_function_privilege('service_role','public.annual_roa_report(integer,jsonb,text,integer,integer,text,text,text,numeric)','EXECUTE');
+ assert not has_function_privilege('authenticated','app_private.annual_roa_metric(jsonb,integer,boolean,numeric)','EXECUTE');
+ assert not has_schema_privilege('app_papa_executor','app_private','CREATE');
+end $$;

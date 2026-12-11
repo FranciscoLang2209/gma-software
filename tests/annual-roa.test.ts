@@ -1,0 +1,52 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { strFromU8, unzipSync } from "fflate";
+import { readSheet } from "read-excel-file/node";
+import { annualHref, annualSearch, parseAnnualParameters, type AnnualReport, type AnnualMetric } from "../src/lib/roa/annual/contracts.ts";
+import { buildAnnualWorkbook, percentageFraction } from "../src/lib/roa/annual/workbook.ts";
+
+const id = "20000000-0000-0000-0000-000000000001", other = "20000000-0000-0000-0000-000000000002";
+test("ROA anual: múltiples selecciones, agrupación independiente y tolerancia validada", () => {
+  const p = parseAnnualParameters(new URLSearchParams(`anio=2024&cuenta=${id}&cuenta=${other}&servicio=Advisory&servicio=Brokerage&agrupar=custodian&tolerancia=4.25`));
+  assert.deepEqual(p.filters.account, [id, other]); assert.equal(p.group_by, "custodian"); assert.equal(p.tolerance_bps, "4.25");
+  assert.equal(p.report_year, 2024); assert.equal(p.page_offset, 0); assert.equal(p.filters.basis, "historica");
+  assert.deepEqual(parseAnnualParameters(new URLSearchParams(`anio=2024&cuenta=${id}&cuenta=${id}`)).filters.account, [id]);
+  assert.equal(parseAnnualParameters(new URLSearchParams("anio=2024&equipo=sin_asignar")).filters.team?.[0], "sin_asignar");
+  const ref = parseAnnualParameters(new URLSearchParams(`anio=2024&base=referencia&equipo=1&equipo=3&foto_ref=${id}`));
+  assert.deepEqual(ref.filters.team, ["1", "3"]); assert.equal(ref.filters.reference_snapshot, id);
+});
+test("ROA anual: parámetros desconocidos, filtros inválidos y revisión obsoleta no se ignoran", () => {
+  for (const query of ["", "anio=0", "anio=2024&anio=2025", "anio=2024&trimestre=1", "anio=2024&agrupar=constructor", "anio=2024&__proto__=x", "anio=2024&agrupar=invalid", "anio=2024&servicio=Otro", "anio=2024&cuenta=00123", "anio=2024&base=referencia&equipo=1", "anio=2024&orden=roa_q5", "anio=2024&direccion=invalid", "anio=2024&tolerancia=-1", "anio=2024&tolerancia=100.01", "anio=2024&tolerancia=NaN", "anio=2024&limite=10000", "anio=2024&offset=25", "anio=2024&revision=x", "anio=2024&formato=csv"]) assert.throws(() => parseAnnualParameters(new URLSearchParams(query)), query);
+});
+test("ROA anual: enlaces preservan selección múltiple y reinician paginación/orden", () => {
+  const params = annualSearch({ anio: "2024", cuenta: [id, other], offset: "25", revision: "a".repeat(32) });
+  const href = annualHref(params, { agrupar: "custodian" });
+  const p = new URL(href, "https://synthetic.invalid").searchParams;
+  assert.deepEqual(p.getAll("cuenta"), [id, other]); assert.equal(p.get("agrupar"), "custodian"); assert.equal(p.has("revision"), false); assert.equal(p.has("offset"), false);
+  assert.equal(params.get("offset"), "25");
+  assert.equal(new URL(annualHref(params, { revision: "b".repeat(32), formato: "xlsx" }, "/api/rentabilidad/anual"), "https://synthetic.invalid").searchParams.get("revision"), "b".repeat(32));
+});
+export function syntheticAnnualReport(): AnnualReport {
+  const m: AnnualMetric = { aum_sum_usd: "30000000.123456789123456789", aum_average_usd: "10000000.041152263041152263", revenue_usd: "12500", roa_percent: "0.5", fee_percent: "0.58", difference_bps: "-8", status: "calculable", color: "red", classification: "Bajo objetivo", comparison: "Advisory", months: 3, accounts: 1, account_months: 3, aum_rows: 3, revenue_rows: 4, missing_aum: 0, missing_revenue: 0, null_aum: 0, null_revenue: 0, unassigned_team: 0, unassigned_advisor: 0, unassigned_client: 0, advisory_accounts: 1, rate_accounts: 1, rate_account_coverage_percent: "100", rate_aum_coverage_percent: "100", missing_rate: 0, obsolete_rate: 0, has_negative_aum: false };
+  const total = { key: "total", label: "Consolidado", quarters: [m, { ...m, revenue_usd: "0", roa_percent: "0" }, { ...m, status: "incomplete" as const, aum_average_usd: null, roa_percent: null, fee_percent: null, color: "gray" as const, missing_aum: 1 }, m], annual: m };
+  return { revision: "a".repeat(32), formula_version: "annual_roa_v1", year: 2024, filters: { basis: "historica", service: ["Advisory"] }, basis: "historica", reference_snapshot: null, group_by: "account", tolerance_bps: "5", period_months: 12, total, year_revenue_usd: "37500", options: {}, rows: [{ ...total, key: id, label: '=Cliente SINTÉTICO <A&B> "000123"' }], row_count: 1, offset: 0, limit: 25, sort_by: "label", sort_direction: "asc", quality: { state: "observed", unclassified_accounts: 0, expected_coverage: "unconfirmed", rate_basis: "published", dimension_basis: "month_end" }, coverage: [] };
+}
+test("XLSX: matriz, cuatro trimestres, totales, formatos, colores, cobertura y decimales exactos", async () => {
+  const report = syntheticAnnualReport(), buffer = Buffer.from(buildAnnualWorkbook(report));
+  const files = unzipSync(buffer), sheet = strFromU8(files["xl/worksheets/sheet1.xml"]), styles = strFromU8(files["xl/styles.xml"]);
+  assert.match(sheet, /state="frozen"/); assert.match(sheet, /B2:E2/); assert.match(sheet, /mergeCells count="5"/);
+  assert.match(sheet, /s="7"><v>0.005<\/v>/); assert.match(sheet, /t="inlineStr".*?=Cliente/); assert.ok(!sheet.includes("<f>"));
+  assert.match(styles, /0.00%/); assert.match(styles, /FFFFE2E2|FFFEE2E2/);
+  assert.match(strFromU8(files["xl/worksheets/sheet2.xml"]), /Datos incompletos/);
+  const exact = await readSheet(buffer, "Decimales exactos");
+  assert.equal(exact[1][2], report.rows[0].quarters[0].aum_average_usd); assert.equal(exact[1][4], "0.5");
+  const matrix = await readSheet(buffer, "Rentabilidad");
+  assert.equal(matrix[3][0], report.rows[0].label); assert.equal(matrix[3][6], 0); assert.equal(matrix[3][11], "N/D");
+  assert.equal(matrix[4][0], "Total consolidado · todas las entidades"); assert.equal(matrix[3][9], 0.005);
+  assert.equal(percentageFraction("-0.08"), "-0.0008"); assert.equal(percentageFraction("123.456"), "1.23456");
+});
+test("XLSX Brokerage oculta Fee y desvío; consolidado único sin doble suma", async () => {
+  const report = syntheticAnnualReport(); report.filters.service = ["Brokerage"]; report.group_by = "total"; report.rows = [report.total];
+  const bytes = Buffer.from(buildAnnualWorkbook(report)), matrix = await readSheet(bytes, "Rentabilidad");
+  assert.equal(matrix[1].length, 13); assert.equal(matrix.length, 4); assert.equal(matrix[3][0], "Total consolidado · todas las entidades");
+});

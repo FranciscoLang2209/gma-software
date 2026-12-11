@@ -1,3 +1,4 @@
+import { AnnualRoaScreen } from "./roa-annual-screen";
 import { clearReferenceFilters } from "@/lib/queries/references";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -56,6 +57,7 @@ async function RoaEvolution({ parameters, report, params }: { parameters: RoaPar
 
 export async function RoaScreen({ search }: { search: Search }) {
   const { supabase, role } = await requireAccess();
+  if (search.trimestre === undefined) return <AnnualRoaScreen search={search} supabase={supabase} admin={role === "admin"} />;
   let parsed;
   try { parsed = roaScreenParameters(search); }
   catch (error) { return <><RoaFilters params={new URLSearchParams()} /><section className="panel report-section" role="alert"><h2>Revisá los filtros</h2><p>{error instanceof Error ? error.message : "Filtros inválidos."}</p><Link href="/rentabilidad">Reiniciar consulta</Link></section></>; }

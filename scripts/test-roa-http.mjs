@@ -37,7 +37,7 @@ export async function verifyRoa({ request, appOrigin, sql }) {
     assert.ok(!html.includes('name="source_event_id"'), 'no hay publicación administrativa en la pantalla de lectura');
   }
   const noPeriod = await (await request('/rentabilidad')).text();
-  assert.ok(noPeriod.includes('Elegí un año y trimestre') && !noPeriod.includes('Desglose trimestral'));
+  assert.ok(noPeriod.includes('Elegí un año') && !noPeriod.includes('Desglose trimestral'));
   assert.ok((await (await request('/rentabilidad?anio=2026&trimestre=9')).text()).includes('Revisá los filtros'));
   assert.ok((await (await request(screen + '&revision=' + 'a'.repeat(32))).text()).includes('Los datos cambiaron'));
   const empty = await (await request('/rentabilidad?anio=1900&trimestre=1')).text();
