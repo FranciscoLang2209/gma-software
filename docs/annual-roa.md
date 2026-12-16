@@ -148,8 +148,10 @@ vacías y los valores exactos se incluyen en columnas de texto. El detalle sale 
 los mismos cuenta-meses del reporte bajo la misma revisión. El ejecutor y RLS
 aplican los permisos de datos publicados, y PostgreSQL exige rol administrador
 para solicitar las columnas de origen. Archivos, filas en preparación y payloads
-privados quedan fuera del libro. La migración `20261216150917` es un requisito
-para desplegar esta descarga.
+privados quedan fuera del libro. La descarga requiere las migraciones
+`20261216150917`, `20261216151705` y `20261216152656`. Los movimientos se leen
+por cuenta, período y lote activo. La RPC de descarga tiene un presupuesto de
+30 segundos. El reporte paginado usa la RPC habitual.
 
 ## Integridad y pendientes del negocio
 

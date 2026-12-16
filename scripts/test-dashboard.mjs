@@ -36,6 +36,7 @@ const adminSub = "00000000-0000-0000-0000-000000000001";
 const adminToken = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub: adminSub, role: "authenticated", aud: "authenticated", exp: Math.floor(Date.now() / 1000) + 3600, session_id: adminSub })}.c3ludGhldGlj`;
 const signatures = {
   annual_roa_report: "report_year integer,filters jsonb,group_by text,page_size integer,page_offset integer,sort_by text,sort_direction text,expected_revision text,tolerance_bps numeric",
+  annual_roa_export: "report_year integer,filters jsonb,group_by text,sort_by text,sort_direction text,expected_revision text,tolerance_bps numeric",
   aggregate_report: "month_from date,month_to date,custodian uuid,team uuid,advisor uuid,client uuid,account uuid,service_filter text,group_by text,page_size integer,page_offset integer,expected_revision text",
   account_directory: "month_from date,month_to date,custodian uuid,team uuid,advisor uuid,client uuid,account uuid,service_filter text,search_text text,sort_by text,page_size integer,page_offset integer,expected_revision text",
   account_detail: "target_id uuid,month_from date,month_to date,team uuid,advisor uuid,page_size integer,page_offset integer,expected_revision text,custodian uuid,client uuid,service_filter text",

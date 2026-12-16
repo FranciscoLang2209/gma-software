@@ -78,6 +78,8 @@ export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false
  assert.equal(may[0],'0001');assert.equal(may[17],'100.123456789123456789');assert.equal(may[18],'0.15');
  assert.equal(may[16].length,36);
  const movements=await readSheet(bytes,'Movimientos de Revenue');
+ assert.equal(movements.length,8,'siete movimientos activos, fuera las versiones reemplazadas y la candidata');
+ assert.deepEqual(movements.filter(row=>row[2]==='2026-02').map(row=>row[4]),['12']);
  const mayMovements=movements.filter(row=>row[2]==='2026-05');
  assert.deepEqual(mayMovements.map(row=>row[4]).sort(),['-0.05','0.1','0.1']);
  assert.equal(new Set(mayMovements.map(row=>row[6])).size,3);
