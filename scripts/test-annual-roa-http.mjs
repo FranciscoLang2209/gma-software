@@ -55,6 +55,7 @@ export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false
  const response=await request(path);assert.equal(response.status,200);
  assert.match(response.headers.get('cache-control'),/private, no-store/);
  const report=await response.json();assert.equal(report.total.quarters.length,4);
+ assert.equal(report.basis,'historica');
  assert.equal(report.account_detail,undefined);
  assert.deepEqual(await (await request(path,true)).json(),report);
  const html=await (await request(path.replace('/api/rentabilidad/anual','/rentabilidad'))).text();
@@ -89,6 +90,13 @@ export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false
  const uiPath='/rentabilidad?anio=2024&periodo=1&agrupar=account&limite=1';
  const refHTML=await (await request(uiPath)).text();
  assert.ok(refHTML.includes('Equipo A REF SINTETICO')&&refHTML.includes('Equipo B REF SINTETICO'));
+ assert.ok(!refHTML.includes('Base de equipo, FA y cliente'));
+ const legacyHTML=await (await request(uiPath+'&base=historica&equipo='+account)).text();
+ assert.ok(legacyHTML.includes('Equipo A REF SINTETICO')&&legacyHTML.includes('Se quitaron los filtros de asignaciones con vigencia del enlace'));
+ const staleHTML=await (await request(uiPath+'&base=referencia&equipo=1&foto_ref='+account)).text();
+ const refreshRef=staleHTML.match(/href="([^"]+)"[^>]*>Volver a consultar con el último REF publicado</)?.[1].replaceAll('&amp;','&');
+ assert.ok(refreshRef&&!refreshRef.includes('equipo=')&&!refreshRef.includes('foto_ref='));
+ assert.ok((await (await request(refreshRef)).text()).includes('Equipo A REF SINTETICO'));
  const linkedExport=refHTML.match(/href="([^"]+)"[^>]*>Exportar Excel completo por cuenta</)?.[1].replaceAll('&amp;','&');
  assert.match(linkedExport,/base=referencia/);
  assert.ok(!linkedExport.includes('foto_ref='));

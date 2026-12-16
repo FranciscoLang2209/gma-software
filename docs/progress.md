@@ -1,5 +1,20 @@
 # App Papá — Progreso
 
+## REF automático en Rentabilidad — 2026-12-16
+
+Se quitó el selector de base. Equipo, FA y cliente se toman automáticamente
+de la última versión publicada del REF. La pantalla avisa al quitar filtros
+de asignaciones fechadas de enlaces históricos. Si un enlace tiene filtros
+de una versión REF obsoleta, ofrece volver a consultar con la versión vigente.
+
+Pasaron 104 pruebas unitarias, lint, TypeScript, build y el recorrido anual
+HTTP y Chrome con datos sintéticos. Se verificaron la ausencia del selector,
+el filtro por equipo, el Excel, la recuperación de enlaces y la pantalla sin
+REF publicado. El cambio está local y queda pendiente de despliegue.
+
+Próximo prompt, cuando se publique septiembre «Conciliá septiembre de 2026
+contra sus originales y verificá el cómputo trimestral de Q3».
+
 ## Filtro por equipo y Excel completo por cuenta — 2026-12-16
 
 Implementado localmente en Rentabilidad. El filtro Equipo comercial usa

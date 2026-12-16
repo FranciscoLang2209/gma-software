@@ -4,10 +4,11 @@ import { AnnualRoaFilters } from "./roa-annual-filters";
 import { AnnualRoaCharts } from "./roa-annual-chart";
 import { MetricCard } from "./metric-card";
 import { EmptyState } from "./empty-state";
-import { ANNUAL_DIMENSIONS, ANNUAL_FILTERS, annualHref, annualScreenSearch, displayedMetric, includesAdvisory, metricCoverage, metricStatus, parseAnnualParameters, reportQuarters, type AnnualEntity, type AnnualMetric, type AnnualReport } from "@/lib/roa/annual/contracts";
+import { ANNUAL_DIMENSIONS, ANNUAL_FILTERS, ANNUAL_REFERENCE_FILTERS, annualHref, annualScreenSearch, displayedMetric, includesAdvisory, metricCoverage, metricStatus, parseAnnualParameters, reportQuarters, type AnnualEntity, type AnnualMetric, type AnnualReport } from "@/lib/roa/annual/contracts";
 import { queryAnnualRoa } from "@/lib/roa/annual/server";
 import { roaFailure } from "@/lib/roa/server";
 import { dateLabel, exact, monthLabel, percent, usd, usdRounded, type Search } from "@/lib/queries/presentation";
+import { clearReferenceFilters } from "@/lib/queries/references";
 
 const bps = (value: string | null) => value === null ? "N/D" : `${exact(value)} bps`;
 
@@ -29,7 +30,7 @@ function Matrix({ report, params }: { report: AnnualReport; params: URLSearchPar
   ];
   const row = (entity: AnnualEntity, total = false) => {
     const filter = Object.entries(ANNUAL_FILTERS).find(([, dimension]) => dimension === report.group_by)?.[0];
-    const referenceGroup = report.basis === "referencia" && ["team", "advisor", "client"].includes(report.group_by);
+    const referenceGroup = filter && ANNUAL_REFERENCE_FILTERS.includes(filter);
     const snapshot = referenceGroup ? report.reference_snapshot : params.get("foto_ref");
     const drillDown = filter && !total && (!referenceGroup || snapshot)
       ? annualHref(params, { [filter]: [entity.key], agrupar: "account", foto_ref: snapshot }) + "#matriz" : null;
@@ -56,11 +57,17 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
   const params = annualScreenSearch(search);
   let parameters;
   try { parameters = parseAnnualParameters(params.has("anio") ? params : new URLSearchParams([...params, ["anio", "1900"]])); }
-  catch (error) { return <><AnnualRoaFilters query="" /><section className="panel report-section" role="alert"><h2>Revisá los filtros</h2><p>{error instanceof Error ? error.message : "Filtros inválidos."}</p><Link href="/rentabilidad">Reiniciar consulta</Link></section></>; }
+  catch (error) { return <><AnnualRoaFilters query={annualScreenSearch({}).toString()} /><section className="panel report-section" role="alert"><h2>Revisá los filtros</h2><p>{error instanceof Error ? error.message : "Filtros inválidos."}</p><Link href="/rentabilidad">Reiniciar consulta</Link></section></>; }
   if (!params.has("anio")) return <><AnnualRoaFilters key={params.toString()} query={params.toString()} /><EmptyState title="Elegí un año">El reporte muestra Q1, Q2, Q3 y Q4 simultáneamente sobre datos publicados.</EmptyState></>;
   const result = await queryAnnualRoa(supabase, parameters).catch(() => ({ data: null, error: null }));
   const report = result.data;
-  if (!report) return <><AnnualRoaFilters query={params.toString()} /><section className="panel report-section" role="alert"><h2>Reporte anual no disponible</h2><p>{roaFailure(result.error?.code).message}</p><Link href={annualHref(params)}>Reintentar consulta</Link></section></>;
+  if (!report) {
+    const failure = roaFailure(result.error?.code);
+    const resetRef = failure.status === 409 && (params.has("foto_ref") || params.has("ref_snapshot"));
+    const retry = resetRef ? annualHref(params, { ...clearReferenceFilters(), foto_ref: null, equipo: null, comercial: null, cliente: null }) : annualHref(params);
+    return <><AnnualRoaFilters query={params.toString()} /><section className="panel report-section" role="alert"><h2>Reporte anual no disponible</h2><p>{failure.message}</p><Link href={retry}>{resetRef ? "Volver a consultar con el último REF publicado" : "Reintentar consulta"}</Link></section></>;
+  }
+  const resetHistoricalFilters = ANNUAL_REFERENCE_FILTERS.some(key => search[key] && !params.has(key));
   const quarter = report.filters.quarter;
   const quarters = reportQuarters(report);
   const a = quarter ? report.total.quarters[quarter - 1] : report.total.annual;
@@ -80,6 +87,7 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
   const aumAvailable = monthly.length ? `AUM disponible en ${observedMonths} de ${monthly.length} meses` : "Cobertura observada";
   return <>
     <div className="annual-toolbar"><div><strong>{quarter ? period : `Ejercicio ${report.year}`}</strong><p>{ANNUAL_DIMENSIONS[report.group_by]} · {report.published_at ? `Actualizado el ${dateLabel(report.published_at)}` : "Publicaciones del período"}</p></div><a className="annual-export" href={exportUrl}>{report.group_by === "account" ? "Exportar Excel completo por cuenta" : "Exportar Excel · todas las entidades"}</a></div>
+    {resetHistoricalFilters && <p role="status">Se quitaron los filtros de asignaciones con vigencia del enlace. Podés seleccionarlos de nuevo con el último REF publicado.</p>}
     <AnnualRoaFilters key={params.toString()} query={params.toString()} report={report} />
     {report.quality.state !== "observed" ? <EmptyState title={report.quality.state === "no_published_data" ? quarter ? "Sin datos publicados para el trimestre" : "Sin datos publicados para el año" : "Sin datos para los filtros seleccionados"}>
       {report.quality.unclassified_accounts > 0 ? <Link href={annualHref(params, { servicio: "sin_clasificar" })}>Ver {report.quality.unclassified_accounts} cuentas con servicio pendiente</Link>
@@ -93,8 +101,6 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
         </div>
         <div className="annual-coverage-actions">
           <a href="#meses">Ver cobertura mensual</a>
-          {report.basis === "historica" && report.reference_snapshot && a.unassigned_team + a.unassigned_advisor + a.unassigned_client > 0 &&
-            <Link href={annualHref(params, { base: "referencia", foto_ref: report.reference_snapshot, equipo: null, comercial: null, cliente: null })}>Explorar con etiquetas REF actuales</Link>}
           {admin && <Link href={`/calidad-datos?desde=${monthly[0]?.period.slice(0, 7) ?? report.year + "-01"}&hasta=${monthly.at(-1)?.period.slice(0, 7) ?? report.year + "-12"}`}>Revisar calidad de datos</Link>}
         </div>
       </section>

@@ -1,5 +1,14 @@
 # App Papá — Decisiones y pendientes
 
+## REF automático en Rentabilidad — 2026-12-16
+
+La pantalla anual usa la última versión publicada del REF y elimina el
+selector de base. Los enlaces históricos pasan a REF y descartan los filtros
+de equipo, FA y cliente de la base anterior. La pantalla avisa si quitó esas
+selecciones. Los filtros de una versión REF específica conservan la
+validación de la versión y pueden reiniciarse desde el aviso si cambió.
+La API anual conserva la base histórica para sus consumidores.
+
 ## Equipos y Excel por cuenta en Rentabilidad — 2026-12-16
 
 - La pantalla anual abre con la última foto REF publicada. Equipo comercial

@@ -43,7 +43,7 @@ La revisión cambia al publicar/corregir datos, tasas, referencias u opciones.
 | --- | --- |
 | `anio` | Obligatorio, 1900–9998. Sin año la pantalla invita a elegirlo. |
 | `custodio`, `equipo`, `comercial`, `cuenta`, `cliente`, `servicio` | Hasta 100 selecciones por dimensión, repitiendo el parámetro; OR dentro de dimensión y AND entre dimensiones. |
-| `base` | La pantalla inicia con `referencia` y usa las etiquetas REF actuales, incluido `Grupo` para equipo. `historica` usa equipo y FA al cierre mensual y cliente actual. La API conserva `historica` como valor predeterminado cuando se omite el parámetro. |
+| `base` | La pantalla usa automáticamente `referencia` con la última versión publicada del REF, incluido `Grupo` para equipo. La API conserva `historica` como valor predeterminado, con equipo y FA al cierre mensual y cliente actual. |
 | `foto_ref` | UUID de foto REF; obligatorio al seleccionar equipo/FA/cliente en esa base. Cambio de foto devuelve 409. |
 | Valores de entidades | UUID internos en base histórica; `sin_asignar` para equipo/FA/cliente. REF usa representantes de etiqueta de la foto publicada. Cuenta y custodio siempre UUID. Identificadores externos siguen como texto de presentación. |
 | `servicio` | Advisory, Brokerage o sin_clasificar. Ausencia incluye todas las etiquetas y cuentas sin clasificar. |
@@ -55,9 +55,11 @@ La revisión cambia al publicar/corregir datos, tasas, referencias u opciones.
 
 Se conservan también filtros REF heredados (`ref_snapshot`, `ref_cliente`,
 `ref_comercial`, `ref_equipo`). Las opciones excluyen su propio filtro para permitir
-ampliar la selección, y respetan las demás dimensiones, año y base. Una selección
-incompatible permanece identificada; cambiar de base limpia las dimensiones cuyo
-significado cambia. Los errores no se sustituyen por opciones o cifras simuladas.
+ampliar la selección, y respetan las demás dimensiones y el año. Al abrir un
+enlace de la base histórica, la pantalla quita sus selecciones de equipo, FA y
+cliente y vuelve a la primera página. Si se publica un REF nuevo, un enlace
+filtrado con la versión anterior permite reiniciar los filtros de clasificación.
+Los errores se muestran en la pantalla.
 
 La matriz tiene dos niveles de encabezados, primera columna y encabezados fijos,
 scroll horizontal y vertical, orden por indicador/trimestre, paginación y total

@@ -6,6 +6,7 @@ export async function verifyAnnualRoaBrowser({page,appOrigin,artifacts}) {
  const base='/rentabilidad?anio=2024&agrupar=account';
  await page.goto(appOrigin+base);await page.waitForLoadState('networkidle');
  await page.getByRole('heading',{name:'Análisis de rentabilidad trimestral',exact:true}).waitFor();
+ assert.equal(await page.getByRole('combobox',{name:'Base de equipo, FA y cliente',exact:true}).count(),0);
  assert.equal(await page.locator('.annual-matrix thead tr').count(),2);
  assert.ok(await page.locator('.annual-matrix tbody tr').count()>=2);
  assert.ok(await page.locator('.annual-charts svg.recharts-surface').count()>=2);

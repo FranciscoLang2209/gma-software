@@ -147,7 +147,7 @@ try {
         const result = sql(query(rpc, actor), ["-v", `payload=${JSON.stringify(payload)}`]).trim();
         return res.end(result);
       }
-      catch (error) { res.writeHead(400); return res.end(JSON.stringify({ code: /changed;|changed; restart|Model changed|Quality (snapshot|resolution) changed/i.test(error.stderr ?? "") ? "40001" : /permission denied|administrator required/i.test(error.stderr ?? "") ? "42501" : /query returned no rows/i.test(error.stderr ?? "") ? "P0002" : /Only valid pending Revenue|Conflicting rows/i.test(error.stderr ?? "") ? "P0001" : "22023", message: "SYNTHETIC QUERY REJECTED" })); }
+      catch (error) { res.writeHead(400); return res.end(JSON.stringify({ code: /changed;|changed; restart|Model changed|REF snapshot changed|Quality (snapshot|resolution) changed/i.test(error.stderr ?? "") ? "40001" : /permission denied|administrator required/i.test(error.stderr ?? "") ? "42501" : /query returned no rows/i.test(error.stderr ?? "") ? "P0002" : /Only valid pending Revenue|Conflicting rows/i.test(error.stderr ?? "") ? "P0001" : "22023", message: "SYNTHETIC QUERY REJECTED" })); }
     }
     res.writeHead(404); res.end('{}');
   });

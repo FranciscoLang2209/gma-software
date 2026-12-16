@@ -4,6 +4,7 @@ import type { Search } from "../../queries/presentation.ts";
 
 export const ANNUAL_DIMENSIONS = { total: "Consolidado general", team: "Equipo", custodian: "Custodio", advisor: "FA", account: "Cuenta", client: "Cliente" } as const;
 export const ANNUAL_FILTERS = { equipo: "team", custodio: "custodian", comercial: "advisor", cuenta: "account", cliente: "client", servicio: "service" } as const;
+export const ANNUAL_REFERENCE_FILTERS = ["equipo", "comercial", "cliente"];
 export const FILTER_LABELS = { equipo: "Equipo comercial", custodio: "Custodio", comercial: "Financial Advisor (FA)", cuenta: "Cuenta", cliente: "Cliente", servicio: "Tipo de servicio" } as const;
 export const STATUS_LABELS = { calculable: "Calculable · provisional", incomplete: "Datos incompletos", zero_aum: "AUM igual a cero", negative_aum: "AUM negativo", no_data: "Sin datos", open_quarter: "Trimestre abierto" } as const;
 export type AnnualGroup = keyof typeof ANNUAL_DIMENSIONS;
@@ -60,7 +61,6 @@ export type AnnualReport = {
   account_detail?: AnnualAccountDetail | null;
 };
 export const DEFAULT_TOLERANCE_BPS = "5";
-export const DEFAULT_ANNUAL_SCREEN_BASIS = "referencia";
 export function parseAnnualParameters(params: URLSearchParams): AnnualParameters {
   const allowed = ["anio", "periodo", "base", "foto_ref", "agrupar", "limite", "offset", "orden", "direccion", "revision", "tolerancia", "formato", ...Object.keys(ANNUAL_FILTERS), ...REFERENCE_PARAMETERS];
   for (const key of params.keys()) {
@@ -120,11 +120,18 @@ export function annualSearch(search: Search) {
 }
 export function annualScreenSearch(search: Search) {
   const params = annualSearch(search);
-  if (!params.has("base")) {
-    // Existing links without a base used the historical identifiers and revision.
-    const historicalLink = ["equipo", "comercial", "cliente", "revision"].some(key => params.has(key));
-    params.set("base", historicalLink ? "historica" : DEFAULT_ANNUAL_SCREEN_BASIS);
+  const bases = params.getAll("base");
+  const hasReferenceSelection = ANNUAL_REFERENCE_FILTERS.some(key => params.has(key));
+  const historicalLink = bases.length === 1 && bases[0] === "historica"
+    || !bases.length && !params.has("foto_ref") && (hasReferenceSelection || params.has("revision"));
+  if (historicalLink) {
+    // Historical entity IDs and revisions cannot be reused with REF.
+    for (const key of [...ANNUAL_REFERENCE_FILTERS, "foto_ref", "offset", "revision"]) params.delete(key);
+  } else if (!hasReferenceSelection && !params.has("revision")) {
+    const snapshots = params.getAll("foto_ref");
+    if (snapshots.length === 1 && UUID.test(snapshots[0])) params.delete("foto_ref");
   }
+  if (!bases.length || historicalLink) params.set("base", "referencia");
   return params;
 }
 export function annualHref(params: URLSearchParams, changes: Record<string, string | string[] | null> = {}, path = "/rentabilidad") {
