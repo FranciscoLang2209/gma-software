@@ -31,9 +31,13 @@ export async function verifyAnnualRoaBrowser({page,appOrigin,artifacts}) {
  await page.getByRole('link',{name:'Ordenar AUM promedio · USD Q1',exact:true}).click();
  await page.waitForURL(url=>url.searchParams.get('orden')==='aum_q1');await page.waitForLoadState('networkidle');
  await page.locator('.annual-matrix th[aria-sort="ascending"]').waitFor();
+ const clientPath='/rentabilidad?anio=2024&agrupar=client&limite=1';
+ await page.goto(appOrigin+clientPath);await page.waitForLoadState('networkidle');
  const downloadEvent=page.waitForEvent('download');
- await page.getByRole('link',{name:'Exportar Excel completo por cuenta',exact:true}).click();
- const download=await downloadEvent;assert.equal(download.suggestedFilename(),'gma-rentabilidad-2024-por-cuenta.xlsx');
+ await page.getByRole('link',{name:'Exportar Excel con la base completa',exact:true}).click();
+ const download=await downloadEvent;assert.equal(download.suggestedFilename(),'gma-rentabilidad-2024-base-completa.xlsx');
+ assert.equal(await download.failure(),null);
+ await page.goto(appOrigin+base);await page.waitForLoadState('networkidle');
  const teamChoice=page.locator('.annual-filter').filter({has:page.getByText('Equipo comercial',{exact:true})});
  await page.setViewportSize({width:390,height:1000});
  await teamChoice.locator('summary').click();

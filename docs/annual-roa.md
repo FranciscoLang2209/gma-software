@@ -52,6 +52,7 @@ La revisión cambia al publicar/corregir datos, tasas, referencias u opciones.
 | `limite`, `offset`, `revision` | 25/0 por defecto, límite UI/API 250; páginas siguientes requieren revisión. Los totales no dependen de la página. |
 | `tolerancia` | 0–100 bps, dos decimales; inicial 5, provisional y configurable por consulta. Se incluye en revisión, UI y Excel. |
 | `formato=xlsx` | Exporta todas las entidades en un solo snapshot SQL, hasta 10.000. Con `agrupar=account` incluye también el detalle mensual y hasta 100.000 movimientos de Revenue. Si se supera un límite, devuelve 413 y pide acotar filtros. |
+| `formato=xlsx-completo` | Descarga la base publicada de la selección para cualquier agrupación. Incluye hasta 10.000 entidades y cuentas y hasta 100.000 movimientos. Para administradores agrega las 29 columnas de origen de los movimientos publicados. |
 
 Se conservan también filtros REF heredados (`ref_snapshot`, `ref_cliente`,
 `ref_comercial`, `ref_equipo`). Las opciones excluyen su propio filtro para permitir
@@ -121,22 +122,34 @@ sus celdas numéricas a 15 dígitos significativos; la tercera hoja conserva el 
 original del reporte. Los ceros se exportan como números y N/D como texto.
 La descarga enlazada desde UI exige su revisión; si cambian datos devuelve 409.
 
-Al elegir **Agrupar por → Cuenta**, **Exportar Excel completo por cuenta**
-agrega tres hojas con encabezados fijos y filtros de Excel:
+**Exportar Excel con la base completa** conserva la agrupación, el año o trimestre,
+los filtros aplicados y la revisión de la pantalla. El archivo incluye todas las
+páginas. Sus hojas de datos tienen un solo encabezado fijo y filtros de Excel.
 
-- **Por cuenta y trimestre** incluye AUM promedio, Revenue, ROA, Fee Advisory,
-  desvío y estado con una fila por cuenta y trimestre de la selección.
+- **Por cliente y trimestre** abre el archivo cuando la agrupación es Cliente.
+  Incluye una fila por cliente y trimestre con AUM promedio, Revenue, ROA, Fee
+  Advisory, desvío y estado. Para otras agrupaciones, la primera hoja toma la
+  entidad seleccionada. Los indicadores sin base comparable quedan vacíos.
 - **Por cuenta y mes** incluye las etiquetas de la base activa, el servicio,
   la foto AUM y el Revenue conocido, recuentos de valores, tasa si aplica e ID
   de importación de AUM cuando hay una foto publicada.
 - **Movimientos de Revenue** incluye una fila por Payout broker publicado con
-  mes, importe, ID de movimiento e ID de importación. Conserva repeticiones.
+  mes, importe, cliente, equipo, FA, servicio, ID de movimiento e ID de
+  importación. Conserva repeticiones.
+- **Columnas de origen de Revenue**, disponible para administradores, contiene
+  las 29 columnas por movimiento publicado como texto, más Payout broker USD
+  numérico e identificadores para relacionar el movimiento con el resto del libro.
 
-Las tres hojas se relacionan por ID de cuenta. El número externo se escribe
-como texto para preservar ceros iniciales. Las celdas numéricas faltantes
-quedan vacías y los valores exactos se incluyen en columnas de texto. El
-detalle sale de los mismos cuenta-meses del reporte bajo la misma revisión.
-La consulta entrega la misma proyección publicada a admin y lector.
+El ID de cuenta relaciona la hoja mensual con los movimientos. En la agrupación
+Cliente, el ID cliente del reporte enlaza esos datos con la hoja trimestral. Para
+REF su valor es específico de la foto publicada. El número externo se escribe
+como texto para preservar ceros iniciales. Las celdas numéricas faltantes quedan
+vacías y los valores exactos se incluyen en columnas de texto. El detalle sale de
+los mismos cuenta-meses del reporte bajo la misma revisión. El ejecutor y RLS
+aplican los permisos de datos publicados, y PostgreSQL exige rol administrador
+para solicitar las columnas de origen. Archivos, filas en preparación y payloads
+privados quedan fuera del libro. La migración `20261216150917` es un requisito
+para desplegar esta descarga.
 
 ## Integridad y pendientes del negocio
 

@@ -32,6 +32,7 @@ export type AnnualEntity = { key: string; label: string; quarters: AnnualMetric[
 export type AnnualAccountMonth = {
   period: string; account_id: string; account_number: string | null; custodian: string;
   team: string | null; advisor: string | null; client: string | null; service: string | null;
+  client_key: string;
   aum_usd: string | null; revenue_usd: string | null;
   aum_rows: number; aum_values: number; revenue_rows: number; revenue_values: number;
   annual_rate: string | null; rate_status: "vigente" | "obsoleta" | "ausente" | "no_aplica";
@@ -39,8 +40,11 @@ export type AnnualAccountMonth = {
 };
 export type AnnualRevenueMovement = {
   id: string; account_id: string; period: string; payout_usd: string | null; batch_id: string;
+  source_columns?: (string | null)[];
 };
-export type AnnualAccountDetail = { months: AnnualAccountMonth[]; movements: AnnualRevenueMovement[] | null };
+export type AnnualAccountDetail = {
+  months: AnnualAccountMonth[]; movements: AnnualRevenueMovement[] | null; includes_source_columns: boolean;
+};
 export type AnnualParameters = {
   report_year: number; filters: { basis: "historica" | "referencia"; reference_snapshot?: string; reference?: ReferenceFilters; quarter?: number } & Partial<Record<typeof ANNUAL_FILTERS[keyof typeof ANNUAL_FILTERS], string[]>>;
   group_by: AnnualGroup; page_size: number; page_offset: number; sort_by: string; sort_direction: "asc" | "desc";
@@ -110,7 +114,7 @@ export function parseAnnualParameters(params: URLSearchParams): AnnualParameters
   const offset = integer("offset", 0, 1000000, 0);
   if (offset > 0 && !revision) throw new Error("La paginación requiere revisión.");
   const format = params.get("formato");
-  if (format !== null && format !== "xlsx") throw new Error("Formato no permitido.");
+  if (format !== null && format !== "xlsx" && format !== "xlsx-completo") throw new Error("Formato no permitido.");
   return { report_year: integer("anio", 1900, 9998), filters, group_by: group as AnnualGroup, page_size: integer("limite", 1, 250, 25), page_offset: offset, sort_by: effectiveSort, sort_direction: direction, expected_revision: revision, tolerance_bps: tolerance };
 }
 export function annualSearch(search: Search) {

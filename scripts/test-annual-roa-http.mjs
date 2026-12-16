@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import assert from 'node:assert/strict';
 import { readSheet } from 'read-excel-file/node';
+import { strFromU8, unzipSync } from 'fflate';
 
 // Next real → Auth/transporte sintético → PostgreSQL efímero real. Nunca GMA remoto.
 export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false}) {
@@ -97,7 +98,7 @@ export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false
  const refreshRef=staleHTML.match(/href="([^"]+)"[^>]*>Volver a consultar con el último REF publicado</)?.[1].replaceAll('&amp;','&');
  assert.ok(refreshRef&&!refreshRef.includes('equipo=')&&!refreshRef.includes('foto_ref='));
  assert.ok((await (await request(refreshRef)).text()).includes('Equipo A REF SINTETICO'));
- const linkedExport=refHTML.match(/href="([^"]+)"[^>]*>Exportar Excel completo por cuenta</)?.[1].replaceAll('&amp;','&');
+ const linkedExport=refHTML.match(/href="([^"]+)"[^>]*>Exportar Excel con la base completa</)?.[1].replaceAll('&amp;','&');
  assert.match(linkedExport,/base=referencia/);
  assert.ok(!linkedExport.includes('foto_ref='));
  const refBinary=await request(linkedExport);
@@ -126,6 +127,43 @@ export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false
  assert.equal(readerMovements.length,7);
  assert.deepEqual(await readSheet(adminBytes,'Movimientos de Revenue'),readerMovements,'ambos roles reciben los mismos movimientos publicados');
  assert.deepEqual(await readSheet(adminBytes,'Por cuenta y mes'),await readSheet(readerBytes,'Por cuenta y mes'));
+ const clientUI=uiPath.replace('agrupar=account','agrupar=client');
+ const clientHTML=await (await request(clientUI)).text();
+ const clientExport=clientHTML.match(/href="([^"]+)"[^>]*>Exportar Excel con la base completa</)?.[1].replaceAll('&amp;','&');
+ assert.match(clientExport,/formato=xlsx-completo/);
+ assert.match(clientExport,/agrupar=client/);
+ assert.equal((await fetch(appOrigin+clientExport)).status,401);
+ assert.equal((await request(clientExport.replace(/revision=[a-f\d]+/,'revision='+'a'.repeat(32)))).status,409);
+ const clientReader=await request(clientExport), clientAdmin=await request(clientExport,true);
+ assert.equal(clientReader.status,200);assert.equal(clientAdmin.status,200);
+ assert.match(clientReader.headers.get('cache-control'),/private, no-store/);
+ const clientReaderBook=Buffer.from(await clientReader.arrayBuffer()), clientAdminBook=Buffer.from(await clientAdmin.arrayBuffer());
+ const clientRows=await readSheet(clientReaderBook,'Por cliente y trimestre');
+ assert.equal(clientRows.length,3,'exporta todos los clientes con una sola fila visible');
+ assert.deepEqual(clientRows.slice(1).map(row=>[row[1],row[3],row[5],row[15]]),[['1','Q1',150,'150'],['2','Q1',300,'300']]);
+ assert.equal(clientRows[1][7],0.0064,'Fee numérico disponible en el resumen por cliente');
+ const clientMonthly=await readSheet(clientReaderBook,'Por cuenta y mes');
+ assert.equal(clientMonthly.length,7);
+ assert.deepEqual([...new Set(clientMonthly.slice(1).map(row=>row[20]))],['1','2']);
+ const clientMovements=await readSheet(clientReaderBook,'Movimientos de Revenue');
+ assert.equal(clientMovements.length,10);
+ assert.equal(clientMovements.slice(1).reduce((sum,row)=>sum+BigInt(row[4]),0n),450n);
+ assert.equal(new Set(clientMovements.slice(1).map(row=>row[6])).size,9);
+ assert.deepEqual(await readSheet(clientAdminBook,'Movimientos de Revenue'),clientMovements);
+ assert.doesNotMatch(strFromU8(unzipSync(clientReaderBook)['xl/workbook.xml']),/Columnas de origen de Revenue/);
+ const sourceRows=await readSheet(clientAdminBook,'Columnas de origen de Revenue');
+ assert.equal(sourceRows[0].slice(0,29).length,29);
+ assert.equal(sourceRows[0][23],'Payout broker');
+ assert.equal(sourceRows.length,10);
+ assert.deepEqual(sourceRows.slice(1).map(row=>[row[23],row[33]]),clientMovements.slice(1).map(row=>[row[4],row[6]]));
+ assert.ok(!JSON.stringify(sourceRows).includes('SECRETO SINTETICO'));
+ const filteredClientPath=filterPath.replace('agrupar=account','agrupar=client');
+ const filteredClient=await (await request(filteredClientPath)).json();
+ const filteredClientFile=await request(filteredClientPath+'&formato=xlsx-completo&revision='+filteredClient.revision);
+ assert.equal(filteredClientFile.status,200);
+ const filteredClientBook=Buffer.from(await filteredClientFile.arrayBuffer());
+ assert.equal((await readSheet(filteredClientBook,'Por cliente y trimestre')).length,2);
+ assert.equal((await readSheet(filteredClientBook,'Movimientos de Revenue')).length,7);
  const noPeriod=await (await request('/rentabilidad')).text();assert.ok(noPeriod.includes('Elegí un año'));
  assert.ok((await (await request('/rentabilidad?anio=1900')).text()).includes('Sin datos publicados para el año'));
  assert.ok((await (await request('/rentabilidad?anio=2026&cuenta=eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee')).text()).includes('Sin datos para los filtros seleccionados'));

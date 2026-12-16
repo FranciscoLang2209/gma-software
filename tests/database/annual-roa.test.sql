@@ -127,7 +127,18 @@ select pg_temp.assert_true((select count(*)=6 and count(distinct x->>'id')=6
  'seis movimientos repetidos legítimos, sin fan-out ni otras cuentas o períodos');
 select pg_temp.assert_true(not (public.annual_roa_report(2024,filters=>'{"account_detail":true}',group_by=>'account',page_size=>1) ? 'account_detail'),
  'si no entran todas las cuentas no se entrega detalle parcial');
-select pg_temp.expect_error($q$select public.annual_roa_report(2024,filters=>'{"account_detail":true}',group_by=>'team')$q$,'22023');
+select public.annual_roa_report(2024,filters=>:'account_page'::jsonb->'filters',group_by=>'client') client_page \gset
+select public.annual_roa_report(2024,
+ filters=>('{"account_detail":true,"revenue_source_columns":true}'::jsonb||(:'client_page'::jsonb->'filters')),group_by=>'client',
+ expected_revision=>:'client_page'::jsonb->>'revision') client_export \gset
+select pg_temp.assert_true(:'client_export'::jsonb-'account_detail'=:'client_page'::jsonb
+ and :'client_export'::jsonb#>>'{account_detail,months,0,client_key}'=:'client_page'::jsonb#>>'{rows,0,key}',
+ 'agrupación cliente conserva revisión y comparte la clave con el detalle mensual');
+select pg_temp.assert_true(:'client_export'::jsonb#>>'{account_detail,includes_source_columns}'='true'
+ and (select count(*)=6 and bool_and(jsonb_array_length(x->'source_columns')=29 and x#>>'{source_columns,23}'='25')
+      from jsonb_array_elements(:'client_export'::jsonb#>'{account_detail,movements}')x)
+ and position('SECRETO' in :'client_export')=0,
+ 'administrador obtiene las 29 columnas de los movimientos publicados sin payload privado');
 reset role;
 -- Un mes ausente bloquea promedio y ROA; no contamina otros trimestres.
 select pg_temp.seed('aum','2024-02-01',1,'[[2,"300000"]]');
@@ -189,6 +200,11 @@ set local request.jwt.claims='{"session_id":"00000000-0000-0000-0000-00000000000
 set local role authenticated;
 select pg_temp.assert_true(public.annual_roa_report(2023)=:'partial'::jsonb,'lector recibe misma proyección publicada');
 select pg_temp.assert_true(position('SECRETO' in public.annual_roa_report(2023)::text)=0,'sin payload privado');
+select pg_temp.expect_error($q$select public.annual_roa_report(2024,filters=>'{"account_detail":true,"revenue_source_columns":true}',group_by=>'client')$q$,'42501');
+select pg_temp.assert_true((select count(*)=6 and bool_and(not (x ? 'source_columns'))
+ from jsonb_array_elements(public.annual_roa_report(2024,
+  filters=>('{"account_detail":true}'::jsonb||(:'client_page'::jsonb->'filters')),group_by=>'client')#>'{account_detail,movements}') x),
+ 'lector recibe los movimientos publicados del cliente con la proyección autorizada');
 reset role;
 select pg_temp.assert_true(not has_function_privilege('anon','public.annual_roa_report(integer,jsonb,text,integer,integer,text,text,text,numeric)','EXECUTE'),'anónimo sin RPC');
 select pg_temp.assert_true(not has_function_privilege('service_role','public.annual_roa_report(integer,jsonb,text,integer,integer,text,text,text,numeric)','EXECUTE'),'sin uso de service_role');

@@ -80,13 +80,16 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
   const advisoryEntity = report.services?.find(service => service.key === "Advisory");
   const advisory = advisoryEntity ? serviceMetric(advisoryEntity) : a;
   const fee = displayedMetric(advisory);
-  const exportUrl = annualHref(params, { formato: "xlsx", revision: report.revision }, "/api/rentabilidad/anual");
+  const exportUrl = annualHref(params, { formato: "xlsx-completo", revision: report.revision }, "/api/rentabilidad/anual");
   const monthly = report.monthly ?? [];
   const observedMonths = monthly.filter(m => m.aum_usd !== null).length;
   const unclassified = report.quality.unclassified_accounts;
   const aumAvailable = monthly.length ? `AUM disponible en ${observedMonths} de ${monthly.length} meses` : "Cobertura observada";
   return <>
-    <div className="annual-toolbar"><div><strong>{quarter ? period : `Ejercicio ${report.year}`}</strong><p>{ANNUAL_DIMENSIONS[report.group_by]} · {report.published_at ? `Actualizado el ${dateLabel(report.published_at)}` : "Publicaciones del período"}</p></div><a className="annual-export" href={exportUrl}>{report.group_by === "account" ? "Exportar Excel completo por cuenta" : "Exportar Excel · todas las entidades"}</a></div>
+    <div className="annual-toolbar">
+      <div><strong>{quarter ? period : `Ejercicio ${report.year}`}</strong><p>{ANNUAL_DIMENSIONS[report.group_by]} · {report.published_at ? `Actualizado el ${dateLabel(report.published_at)}` : "Publicaciones del período"}</p></div>
+      <div><a className="annual-export" href={exportUrl}>Exportar Excel con la base completa</a><p>Incluye todas las filas de la selección, AUM mensual y movimientos de Revenue.</p></div>
+    </div>
     {resetHistoricalFilters && <p role="status">Se quitaron los filtros de asignaciones con vigencia del enlace. Podés seleccionarlos de nuevo con el último REF publicado.</p>}
     <AnnualRoaFilters key={params.toString()} query={params.toString()} report={report} />
     {report.quality.state !== "observed" ? <EmptyState title={report.quality.state === "no_published_data" ? quarter ? "Sin datos publicados para el trimestre" : "Sin datos publicados para el año" : "Sin datos para los filtros seleccionados"}>

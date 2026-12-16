@@ -1,4 +1,5 @@
 import { strToU8, zipSync } from "fflate";
+import { HEADERS } from "../../imports/contracts.ts";
 import { ANNUAL_DIMENSIONS, displayedMetric, includesAdvisory, metricCoverage, metricStatus, reportQuarters, type AnnualReport } from "./contracts.ts";
 
 const xml = (value: string) => value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -21,25 +22,31 @@ function rowsXml(rows: Cell[][]) {
     return `<c ${attr} t="inlineStr"><is><t xml:space="preserve">${xml(c.value ?? "N/D")}</t></is></c>`;
   }).join("")}</row>`).join("");
 }
-function worksheet(rows: Cell[][], extra = "", frozenRows = 0, firstColumnWidth = 44) {
+function worksheet(rows: Cell[][], extra = "", frozenRows = 0, firstColumnWidth = 44, columns = 32) {
   const pane = frozenRows ? `<pane xSplit="1" ySplit="${frozenRows}" topLeftCell="B${frozenRows + 1}" activePane="bottomRight" state="frozen"/>` : "";
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews><cols><col min="1" max="1" width="${firstColumnWidth}" customWidth="1"/><col min="2" max="32" width="26" customWidth="1"/></cols><sheetData>${rowsXml(rows)}</sheetData>${extra}</worksheet>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews><cols><col min="1" max="1" width="${firstColumnWidth}" customWidth="1"/><col min="2" max="${columns}" width="26" customWidth="1"/></cols><sheetData>${rowsXml(rows)}</sheetData>${extra}</worksheet>`;
 }
 const flatSheet = (headers: string[], rows: Cell[][], firstColumnWidth?: number) => worksheet(
   [headers.map(value => ({ value, style: 1 })), ...rows],
-  `<autoFilter ref="A1:${column(headers.length - 1)}${rows.length + 1}"/>`, 1, firstColumnWidth,
+  `<autoFilter ref="A1:${column(headers.length - 1)}${rows.length + 1}"/>`, 1, firstColumnWidth, headers.length,
 );
 const colorStyle = { gray: 6, red: 7, amber: 8, green: 9 } as const;
 
-function accountSheets(report: AnnualReport) {
+function detailSheets(report: AnnualReport) {
   const detail = report.account_detail;
   if (!detail?.movements) return {};
-  const accountQuarter = report.rows.flatMap(account => reportQuarters(report).map(q => {
-    const metric = account.quarters[q - 1];
+  const quarterlySheet = {
+    total: "Consolidado por trimestre", team: "Por equipo y trimestre", custodian: "Por custodio y trimestre",
+    advisor: "Por FA y trimestre", account: "Por cuenta y trimestre", client: "Por cliente y trimestre",
+  }[report.group_by];
+  const entities = report.group_by === "total" ? [report.total] : report.rows;
+  const quarters = reportQuarters(report);
+  const entityQuarters = entities.flatMap(entity => quarters.map(q => {
+    const metric = entity.quarters[q - 1];
     const shown = displayedMetric(metric);
     const values = [shown.aum_average_usd, shown.revenue_usd, shown.roa_percent, shown.fee_percent, shown.difference_bps];
     return [
-      textCell(account.label), textCell(account.key), numberCell(report.year), textCell(`Q${q}`),
+      textCell(entity.label), textCell(entity.key), numberCell(report.year), textCell(`Q${q}`),
       numberCell(shown.aum_average_usd, 2), numberCell(shown.revenue_usd, 2),
       percentCell(shown.roa_percent), percentCell(shown.fee_percent), numberCell(shown.difference_bps, 4),
       textCell(metricStatus(metric)), textCell(shown.classification), numberCell(metric.account_months),
@@ -56,29 +63,49 @@ function accountSheets(report: AnnualReport) {
     numberCell(m.aum_rows), numberCell(m.aum_values), numberCell(m.revenue_rows), numberCell(m.revenue_values),
     numberCell(m.annual_rate, 3), textCell(rateStatuses[m.rate_status]), textCell(m.account_id), textCell(m.aum_batch_id ?? ""),
     textCell(m.aum_usd ?? ""), textCell(m.revenue_usd ?? ""), textCell(m.annual_rate ?? ""),
+    textCell(m.client_key),
   ]);
   const movements = detail.movements.map(m => {
     const month = byAccountMonth.get(`${m.account_id}/${m.period}`);
     return [
       textCell(month?.account_number ?? ""), textCell(month?.custodian ?? ""), textCell(m.period.slice(0, 7)),
       numberCell(m.payout_usd, 2), textCell(m.payout_usd ?? ""), textCell(m.account_id), textCell(m.id), textCell(m.batch_id),
+      textCell(month?.client ?? "Sin asignar"), textCell(month?.team ?? "Sin asignar"), textCell(month?.advisor ?? "Sin asignar"),
+      textCell(month?.service ?? "Sin clasificar"), textCell(month?.client_key ?? ""),
     ];
   });
-  return {
-    "Por cuenta y trimestre": flatSheet([
-      "Cuenta", "ID cuenta", "Año", "Trimestre", "AUM promedio USD", "Revenue USD", "ROA anualizado", "Advisory Fee anual",
+  const sheets: Record<string, string> = {
+    [quarterlySheet]: flatSheet([
+      report.group_by === "total" ? "Entidad" : ANNUAL_DIMENSIONS[report.group_by],
+      report.group_by === "account" ? "ID cuenta" : report.group_by === "client" ? "ID cliente del reporte" : "ID entidad",
+      "Año", "Trimestre", "AUM promedio USD", "Revenue USD", "ROA anualizado", "Advisory Fee anual",
       "Desvío bps", "Estado ROA", "Clasificación", "Cuenta-meses", "Meses con AUM", "Meses con Revenue",
       "AUM promedio exacto USD", "Revenue exacto USD", "ROA exacto %", "Fee exacto %", "Desvío exacto bps",
-    ], accountQuarter),
+    ], entityQuarters),
     "Por cuenta y mes": flatSheet([
       "Número de cuenta", "Custodio", "Mes", "Equipo", "FA", "Cliente", "Servicio", "AUM USD", "Revenue USD",
       "Fotos AUM", "Fotos con importe", "Movimientos Revenue", "Movimientos con importe", "Tasa anual Advisory", "Estado de la tasa",
       "ID cuenta", "ID importación AUM", "AUM exacto USD", "Revenue exacto USD", "Tasa anual exacta (decimal)",
+      "ID cliente del reporte",
     ], accountMonthly, 24),
     "Movimientos de Revenue": flatSheet([
       "Número de cuenta", "Custodio", "Mes", "Payout broker USD", "Payout broker exacto USD", "ID cuenta", "ID movimiento", "ID importación Revenue",
+      "Cliente", "Equipo", "FA", "Servicio", "ID cliente del reporte",
     ], movements, 24),
   };
+  if (detail.includes_source_columns) {
+    sheets["Columnas de origen de Revenue"] = flatSheet([
+      ...HEADERS.revenue, "Cliente del reporte", "Payout broker USD", "ID cliente del reporte", "ID cuenta", "ID movimiento", "ID importación Revenue",
+    ], detail.movements.map(m => {
+      const month = byAccountMonth.get(`${m.account_id}/${m.period}`);
+      return [
+        ...HEADERS.revenue.map((_, index) => textCell(m.source_columns?.[index] ?? "")),
+        textCell(month?.client ?? "Sin asignar"), numberCell(m.payout_usd, 2), textCell(month?.client_key ?? ""),
+        textCell(m.account_id), textCell(m.id), textCell(m.batch_id),
+      ];
+    }), 24);
+  }
+  return sheets;
 }
 
 export function buildAnnualWorkbook(report: AnnualReport) {
@@ -117,8 +144,10 @@ export function buildAnnualWorkbook(report: AnnualReport) {
     ["Precisión Excel", "Excel puede limitar los números a 15 dígitos significativos. La hoja Decimales exactos conserva como texto todos los valores SQL sin pérdida; los formatos visuales no cambian los cálculos."].map(textCell),
   ];
   if (report.account_detail) {
-    info.push(["Detalle por cuenta", "ID cuenta vincula las hojas y conserva las cuentas de distintos custodios separadas. La hoja mensual contiene fotos AUM y Revenue conocido. Sumá Revenue por período; compará AUM mes a mes."].map(textCell));
+    info.push(["Detalle de la selección", "ID cuenta vincula las hojas y conserva las cuentas de distintos custodios separadas. Al agrupar por Cliente, el ID cliente vincula los trimestres con los cuenta-meses y movimientos de esta revisión."].map(textCell));
+    info.push(["Unidad de análisis", "La hoja mensual contiene una fila por cuenta y mes. Sumá Revenue por período y compará AUM mes a mes. Para análisis trimestral usá los indicadores calculados en la primera hoja."].map(textCell));
     info.push(["Movimientos de Revenue", "Una fila por registro publicado de Payout broker, con repetidos legítimos. Importe vacío indica un faltante. Las columnas exactas conservan los valores textuales. La tasa anual exacta se expresa como proporción decimal."].map(textCell));
+    if (report.account_detail.includes_source_columns) info.push(["Columnas de origen de Revenue", "Las 29 columnas del movimiento publicado se conservan como texto. Usá Payout broker USD para operar en Excel y Payout broker exacto USD de la hoja Movimientos para la precisión completa."].map(textCell));
   }
   info.push(["Entidad", "Trimestre", "Estado", "Cobertura y relaciones", "Cobertura cuentas %", "Cobertura AUM %"].map(textCell));
   const exact: Cell[][] = [["Entidad", "Trimestre", ...metrics, "Estado"].map(textCell)];
@@ -148,10 +177,10 @@ export function buildAnnualWorkbook(report: AnnualReport) {
   for (const item of report.coverage) info.push([item.period, item.custodian_id, item.source, item.published ? "Publicada · completitud sin confirmar" : "Faltante"].map(textCell));
   const styles = `<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="3"><numFmt numFmtId="164" formatCode="&quot;USD &quot;#,##0.00;[Red]-&quot;USD &quot;#,##0.00"/><numFmt numFmtId="165" formatCode="0.00%"/><numFmt numFmtId="166" formatCode="0.00 &quot;bps&quot;"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${["FF204C6B", "FFF1F5F9", "FFFEE2E2", "FFFEF3C7", "FFDCFCE7"].map(c => `<fill><patternFill patternType="solid"><fgColor rgb="${c}"/><bgColor indexed="64"/></patternFill></fill>`).join("")}</fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="10">${[[0,0,0],[0,1,2],[164,0,0],[165,0,0],[166,0,0],[0,0,0],[165,0,3],[165,0,4],[165,0,5],[165,0,6]].map(([num,font,fill]) => `<xf numFmtId="${num}" fontId="${font}" fillId="${fill}" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/>`).join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
   const sheets = Object.entries({
+    ...detailSheets(report),
     Rentabilidad: worksheet(rows, merges ? `<mergeCells count="${labels.length}">${merges}</mergeCells>` : "", 3),
     "Cobertura y método": worksheet(info),
     "Decimales exactos": worksheet(exact),
-    ...accountSheets(report),
   });
   const parts: Record<string, string> = {
     "[Content_Types].xml": `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`,

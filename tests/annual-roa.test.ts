@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { strFromU8, unzipSync } from "fflate";
 import { readSheet } from "read-excel-file/node";
+import { HEADERS } from "../src/lib/imports/contracts.ts";
 import { annualHref, annualScreenSearch, annualSearch, parseAnnualParameters, type AnnualReport, type AnnualMetric } from "../src/lib/roa/annual/contracts.ts";
 import { buildAnnualWorkbook, percentageFraction } from "../src/lib/roa/annual/workbook.ts";
 
@@ -63,4 +64,31 @@ test("XLSX Brokerage oculta Fee y desvío; consolidado único sin doble suma", a
   const report = syntheticAnnualReport(); report.filters.service = ["Brokerage"]; report.group_by = "total"; report.rows = [report.total];
   const bytes = Buffer.from(buildAnnualWorkbook(report)), matrix = await readSheet(bytes, "Rentabilidad");
   assert.equal(matrix[1].length, 13); assert.equal(matrix.length, 4); assert.equal(matrix[3][0], "Total consolidado · todas las entidades");
+});
+
+test("XLSX por cliente conserva las columnas de origen como texto y deja los importes ausentes vacíos", async () => {
+  const report = syntheticAnnualReport();
+  report.group_by = "client";
+  report.rows = [{ ...report.rows[0], key: "1" }];
+  const columns = HEADERS.revenue.map((header) => `${header} SINTÉTICO`);
+  columns[3] = "000123";
+  columns[15] = "=1+1";
+  columns[18] = "000000000000000001234";
+  columns[23] = "N/D";
+  report.account_detail = { includes_source_columns: true, months: [{
+    period: "2024-01-01", account_id: id, account_number: columns[3], custodian: "Custodio SINTÉTICO",
+    team: null, advisor: null, client: report.rows[0].label, client_key: "1", service: "Advisory",
+    aum_usd: "0", revenue_usd: null, aum_rows: 1, aum_values: 1, revenue_rows: 1, revenue_values: 0,
+    annual_rate: null, rate_status: "ausente", aum_batch_id: other,
+  }], movements: [{ id: "SINTÉTICO", account_id: id, period: "2024-01-01", payout_usd: null, batch_id: other, source_columns: columns }] };
+  const bytes = Buffer.from(buildAnnualWorkbook(report));
+  const [headers, row] = await readSheet(bytes, "Columnas de origen de Revenue");
+  assert.deepEqual(headers.slice(0, 29), HEADERS.revenue);
+  assert.deepEqual(row.slice(0, 29), columns);
+  assert.equal(row[30], null);
+  const [, month] = await readSheet(bytes, "Por cuenta y mes");
+  assert.deepEqual([month[0], month[7], month[8], month[20]], ["000123", 0, null, "1"]);
+  const files = unzipSync(bytes);
+  assert.match(strFromU8(files["xl/worksheets/sheet1.xml"]), /<autoFilter ref="A1:S5"/);
+  assert.doesNotMatch(strFromU8(files["xl/worksheets/sheet4.xml"]), /<f[\s>]/);
 });
