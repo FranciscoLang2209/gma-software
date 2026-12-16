@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { strFromU8, unzipSync } from "fflate";
 import { readSheet } from "read-excel-file/node";
-import { annualHref, annualSearch, parseAnnualParameters, type AnnualReport, type AnnualMetric } from "../src/lib/roa/annual/contracts.ts";
+import { annualHref, annualScreenSearch, annualSearch, parseAnnualParameters, type AnnualReport, type AnnualMetric } from "../src/lib/roa/annual/contracts.ts";
 import { buildAnnualWorkbook, percentageFraction } from "../src/lib/roa/annual/workbook.ts";
 
 const id = "20000000-0000-0000-0000-000000000001", other = "20000000-0000-0000-0000-000000000002";
@@ -25,6 +25,13 @@ test("ROA anual: enlaces preservan selección múltiple y reinician paginación/
   assert.deepEqual(p.getAll("cuenta"), [id, other]); assert.equal(p.get("agrupar"), "custodian"); assert.equal(p.has("revision"), false); assert.equal(p.has("offset"), false);
   assert.equal(params.get("offset"), "25");
   assert.equal(new URL(annualHref(params, { revision: "b".repeat(32), formato: "xlsx" }, "/api/rentabilidad/anual"), "https://synthetic.invalid").searchParams.get("revision"), "b".repeat(32));
+});
+test("ROA anual: la pantalla abre con REF y conserva la base anterior de enlaces históricos", () => {
+  assert.equal(annualScreenSearch({ anio: "2024" }).get("base"), "referencia");
+  assert.equal(annualScreenSearch({}).get("base"), "referencia");
+  assert.equal(annualScreenSearch({ anio: "2024", base: "historica" }).get("base"), "historica");
+  assert.equal(parseAnnualParameters(annualScreenSearch({ anio: "2024", equipo: id })).filters.basis, "historica");
+  assert.equal(annualScreenSearch({ anio: "2024", revision: "a".repeat(32) }).get("base"), "historica");
 });
 export function syntheticAnnualReport(): AnnualReport {
   const m: AnnualMetric = { aum_sum_usd: "30000000.123456789123456789", aum_average_usd: "10000000.041152263041152263", revenue_usd: "12500", roa_percent: "0.5", fee_percent: "0.58", difference_bps: "-8", status: "calculable", color: "red", classification: "Bajo objetivo", comparison: "Advisory", months: 3, accounts: 1, account_months: 3, aum_rows: 3, revenue_rows: 4, missing_aum: 0, missing_revenue: 0, null_aum: 0, null_revenue: 0, unassigned_team: 0, unassigned_advisor: 0, unassigned_client: 0, advisory_accounts: 1, rate_accounts: 1, rate_account_coverage_percent: "100", rate_aum_coverage_percent: "100", missing_rate: 0, obsolete_rate: 0, has_negative_aum: false };

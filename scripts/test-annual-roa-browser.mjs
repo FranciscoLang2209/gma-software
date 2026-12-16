@@ -31,8 +31,20 @@ export async function verifyAnnualRoaBrowser({page,appOrigin,artifacts}) {
  await page.waitForURL(url=>url.searchParams.get('orden')==='aum_q1');await page.waitForLoadState('networkidle');
  await page.locator('.annual-matrix th[aria-sort="ascending"]').waitFor();
  const downloadEvent=page.waitForEvent('download');
- await page.getByRole('link',{name:'Exportar Excel · todas las entidades',exact:true}).click();
- const download=await downloadEvent;assert.equal(download.suggestedFilename(),'gma-rentabilidad-2024.xlsx');
+ await page.getByRole('link',{name:'Exportar Excel completo por cuenta',exact:true}).click();
+ const download=await downloadEvent;assert.equal(download.suggestedFilename(),'gma-rentabilidad-2024-por-cuenta.xlsx');
+ const teamChoice=page.locator('.annual-filter').filter({has:page.getByText('Equipo comercial',{exact:true})});
+ await page.setViewportSize({width:390,height:1000});
+ await teamChoice.locator('summary').click();
+ await teamChoice.getByRole('checkbox',{name:/Equipo (A )?REF SINTETICO/}).check();
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'filtro abierto sin overflow');
+ await page.getByRole('button',{name:'Aplicar filtros',exact:true}).click();
+ await page.waitForURL(url=>url.searchParams.get('base')==='referencia'&&url.searchParams.get('equipo')==='1');
+ assert.ok(new URL(page.url()).searchParams.has('foto_ref'));
+ await page.getByRole('link',{name:/Quitar Equipo (A )?REF SINTETICO/}).waitFor();
+ await page.waitForFunction(()=>document.querySelectorAll('.annual-matrix tbody tr').length===1);
+ await page.setViewportSize({width:1440,height:1000});
+ await page.goto(appOrigin+base);await page.waitForLoadState('networkidle');
  // Selector múltiple dependiente, aplicación y drill-down conservan el año.
  const accountChoice=page.locator('.annual-filter').filter({has:page.locator('label[id]',{hasText:'Cuenta'})});
  await accountChoice.locator('summary').click();

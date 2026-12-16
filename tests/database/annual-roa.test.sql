@@ -110,6 +110,24 @@ select pg_temp.assert_true(:'ref_report'::jsonb#>>'{total,quarters,0,revenue_usd
 select pg_temp.assert_true(jsonb_array_length(:'ref_report'::jsonb#>'{options,account}')=1,'opciones combinadas REF y cuenta');
 select pg_temp.assert_true(public.annual_roa_report(2024,filters=>'{"basis":"referencia","client":["1"],"reference_snapshot":"94000000-0000-0000-0000-000000000001"}',group_by=>'client')->>'row_count'='1','agrupa etiquetas cliente REF separado de UUID');
 select pg_temp.expect_error($q$select public.annual_roa_report(2024,filters=>'{"basis":"referencia","reference_snapshot":"94000000-0000-0000-0000-000000000002"}')$q$,'40001');
+select public.annual_roa_report(2024,filters=>'{"basis":"referencia","quarter":1,"team":["1"],"reference_snapshot":"94000000-0000-0000-0000-000000000001"}',group_by=>'account') account_page \gset
+select public.annual_roa_report(2024,
+ filters=>('{"account_detail":true}'::jsonb||(:'account_page'::jsonb->'filters')),group_by=>'account',
+ expected_revision=>:'account_page'::jsonb->>'revision') account_export \gset
+select pg_temp.assert_true(not (:'account_page'::jsonb ? 'account_detail')
+ and :'account_export'::jsonb-'account_detail'=:'account_page'::jsonb,
+ 'detalle opt-in conserva filtros, revisión, agregados y filas de la consulta');
+select pg_temp.assert_true(jsonb_array_length(:'account_export'::jsonb#>'{account_detail,months}')=3
+ and :'account_export'::jsonb#>'{account_detail,months,0}' @>
+ '{"period":"2024-01-01","team":"Equipo A REF SINTETICO","aum_usd":"100000","revenue_usd":"50","aum_rows":1,"revenue_rows":2,"annual_rate":null,"rate_status":"obsoleta"}',
+ 'detalle mensual aplica filtro REF y trimestre, preserva stock, sumas, conteos y tasa invalidada');
+select pg_temp.assert_true((select count(*)=6 and count(distinct x->>'id')=6
+ and sum((x->>'payout_usd')::numeric)=150 and bool_and(x->>'payout_usd'='25')
+ from jsonb_array_elements(:'account_export'::jsonb#>'{account_detail,movements}')x),
+ 'seis movimientos repetidos legítimos, sin fan-out ni otras cuentas o períodos');
+select pg_temp.assert_true(not (public.annual_roa_report(2024,filters=>'{"account_detail":true}',group_by=>'account',page_size=>1) ? 'account_detail'),
+ 'si no entran todas las cuentas no se entrega detalle parcial');
+select pg_temp.expect_error($q$select public.annual_roa_report(2024,filters=>'{"account_detail":true}',group_by=>'team')$q$,'22023');
 reset role;
 -- Un mes ausente bloquea promedio y ROA; no contamina otros trimestres.
 select pg_temp.seed('aum','2024-02-01',1,'[[2,"300000"]]');
@@ -121,6 +139,11 @@ select pg_temp.assert_true((:'missing'::jsonb#>>'{total,quarters,0,observed_aum_
 select pg_temp.assert_true(:'missing'::jsonb#>>'{total,quarters,1,status}'='calculable' and :'missing'::jsonb#>>'{total,annual,status}'='incomplete','trimestre completo conservado; anual no oculta hueco');
 select pg_temp.assert_true(public.annual_roa_report(2026,filters=>'{"account":["20000000-0000-0000-0000-000000000003"]}')->'total'->'quarters'->0 @> '{"aum_average_usd":null,"revenue_usd":"15","status":"incomplete"}','solo Revenue conservado');
 select pg_temp.assert_true(public.annual_roa_report(2026,filters=>'{"account":["20000000-0000-0000-0000-000000000005"]}')->'total'->'quarters'->0->>'roa_percent' is null,'importe nulo no se convierte en cero');
+select public.annual_roa_report(2026,filters=>'{"account_detail":true,"quarter":1,"account":["20000000-0000-0000-0000-000000000005","20000000-0000-0000-0000-000000000006"]}',group_by=>'account') missing_export \gset
+select pg_temp.assert_true((:'missing_export'::jsonb#>'{account_detail,months}') @>
+ '[{"account_id":"20000000-0000-0000-0000-000000000005","period":"2026-01-01","aum_usd":null,"revenue_usd":null,"aum_rows":1,"revenue_rows":1},
+   {"account_id":"20000000-0000-0000-0000-000000000006","period":"2026-01-01","aum_usd":"0","revenue_usd":"0"}]',
+ 'detalle diferencia cero real de importe ausente');
 reset role;
 select pg_temp.seed('aum','2023-01-01',1,'[[1,"0"]]');
 select pg_temp.seed('aum','2023-02-01',1,'[[1,"0"]]');

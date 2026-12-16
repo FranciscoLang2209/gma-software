@@ -1,5 +1,25 @@
 # App Papá — Decisiones y pendientes
 
+## Equipos y Excel por cuenta en Rentabilidad — 2026-12-16
+
+- La pantalla anual abre con la última foto REF publicada. Equipo comercial
+  usa `Grupo`, y FA y cliente usan sus etiquetas en esa misma foto. Las
+  asignaciones con vigencia siguen disponibles como base explícita. Se conserva
+  la base histórica para consumidores previos de la API y enlaces históricos
+  que ya llevan una selección de equipo, FA o cliente, o una revisión.
+- El Excel completo por cuenta contiene las cifras publicadas del reporte
+  filtrado. Incluye una tabla por trimestre, otra por mes y los movimientos de
+  Payout broker. La misma revisión y el mismo conjunto de cuenta-meses
+  respaldan los agregados y el detalle. Admin y lector descargan la misma
+  proyección publicada. Los archivos y payloads originales conservan su acceso
+  administrativo.
+- Los importes se pueden operar en Excel y sus columnas de precisión preservan
+  los decimales como texto. Los faltantes quedan vacíos en las tablas nuevas.
+  Se conservan los ceros, ajustes, movimientos repetidos y números de cuenta
+  como texto. La exportación completa devuelve un error si supera 10.000 cuentas
+  o 100.000 movimientos. La variante por cuenta requiere la migración
+  `20261216135104`, aplicada en GMA antes del despliegue de la aplicación.
+
 ## Reporte anual de ROA — 2026-12-11
 
 El pedido actual autoriza implementar la matriz anual, indicadores, clasificación

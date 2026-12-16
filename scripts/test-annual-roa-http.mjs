@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readSheet } from 'read-excel-file/node';
 
 // Next real → Auth/transporte sintético → PostgreSQL efímero real. Nunca GMA remoto.
-export async function verifyAnnualRoa({request,appOrigin,sql}) {
+export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false}) {
  const fixture=readFileSync('tests/database/query-fixture.sql','utf8');
  const seed=fixture.slice(fixture.indexOf('create function pg_temp.seed'),fixture.indexOf("select pg_temp.seed('aum'"));
  sql(`set request.jwt.claim.sub='00000000-0000-0000-0000-000000000001';
@@ -34,12 +34,28 @@ export async function verifyAnnualRoa({request,appOrigin,sql}) {
  jsonb_build_object('quarter',quarter,'cutoff',quarter-1,'rate_evidence','SINTETICO tasa confirmada para este trimestre'));
  perform public.publish_roa_rate(gen_random_uuid(),event,null,'SINTETICO tasa comparable del trimestre');
  end loop;end loop;end $$;`);
+ const previousSnapshot=sql('select snapshot_id from app_private.reference_snapshot_head').trim();
+ if (!previousSnapshot) {
+  const unassignedHTML=await (await request('/rentabilidad?anio=2024&agrupar=team')).text();
+  assert.ok(unassignedHTML.includes('Todavía no hay una foto REF publicada.'));
+  assert.ok(!unassignedHTML.includes('equipo=sin_asignar'));
+ }
+ const snapshot='96000000-0000-0000-0000-000000000002';
+ sql(`insert into app_private.import_uploads(id,file_name,file_hash,file_size,storage_object_path,options,manifest,created_by)
+ values('96000000-0000-0000-0000-000000000001','REF SINTETICO.xlsx',repeat('a',64),1,'REF SINTETICO ANUAL','{}','{}','00000000-0000-0000-0000-000000000001');
+ insert into app_private.reference_snapshots(id,upload_id,file_hash,payload_hash,source_sheet,source_uploader,approval_evidence)
+ values('${snapshot}','96000000-0000-0000-0000-000000000001',repeat('a',64),'SINTETICO','SINTETICO','00000000-0000-0000-0000-000000000001','SINTETICO: foto anual revisada');
+ insert into app_private.reference_snapshot_rows(snapshot_id,source_row,account_id,custodian_id,client_label,advisor_label,team_label,group_error)
+ values('${snapshot}',1,'20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','Cliente REF SINTETICO','FA REF SINTETICO','Equipo A REF SINTETICO',false),
+ ('${snapshot}',2,'20000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','Otro cliente REF SINTETICO','Otro FA REF SINTETICO','Equipo B REF SINTETICO',false);
+ insert into app_private.reference_snapshot_head values(true,'${snapshot}') on conflict(singleton) do update set snapshot_id=excluded.snapshot_id;`);
  const account='20000000-0000-0000-0000-000000000001';
  const path='/api/rentabilidad/anual?anio=2026&agrupar=account&cuenta='+account;
  assert.equal((await fetch(appOrigin+path,{redirect:'manual'})).status,401);
  const response=await request(path);assert.equal(response.status,200);
  assert.match(response.headers.get('cache-control'),/private, no-store/);
  const report=await response.json();assert.equal(report.total.quarters.length,4);
+ assert.equal(report.account_detail,undefined);
  assert.deepEqual(await (await request(path,true)).json(),report);
  const html=await (await request(path.replace('/api/rentabilidad/anual','/rentabilidad'))).text();
  assert.ok(html.includes('Análisis de rentabilidad trimestral')&&html.includes('Matriz de rentabilidad trimestral'));
@@ -54,6 +70,15 @@ export async function verifyAnnualRoa({request,appOrigin,sql}) {
  const binary=await request(path+'&formato=xlsx&revision='+report.revision);
  assert.equal(binary.status,200);assert.match(binary.headers.get('content-type'),/spreadsheetml/);
  const bytes=Buffer.from(await binary.arrayBuffer());
+ assert.match(binary.headers.get('content-disposition'),/por-cuenta\.xlsx/);
+ const monthly=await readSheet(bytes,'Por cuenta y mes');
+ const may=monthly.find(row=>row[2]==='2026-05');
+ assert.equal(may[0],'0001');assert.equal(may[17],'100.123456789123456789');assert.equal(may[18],'0.15');
+ assert.equal(may[16].length,36);
+ const movements=await readSheet(bytes,'Movimientos de Revenue');
+ const mayMovements=movements.filter(row=>row[2]==='2026-05');
+ assert.deepEqual(mayMovements.map(row=>row[4]).sort(),['-0.05','0.1','0.1']);
+ assert.equal(new Set(mayMovements.map(row=>row[6])).size,3);
  const exact=await readSheet(bytes,'Decimales exactos');
  assert.equal(exact[1][2],report.rows[0].quarters[0].aum_average_usd??report.rows[0].quarters[0].observed_aum_average_usd??'N/D');
  assert.equal(exact[1][3],report.rows[0].quarters[0].revenue_usd??'N/D');
@@ -61,6 +86,38 @@ export async function verifyAnnualRoa({request,appOrigin,sql}) {
  assert.equal(consolidated.length,4);
  assert.equal(consolidated[0][3],report.total.quarters[0].revenue_usd??'N/D');
  const matrix=await readSheet(bytes,'Rentabilidad');assert.ok(matrix.length>=4);
+ const uiPath='/rentabilidad?anio=2024&periodo=1&agrupar=account&limite=1';
+ const refHTML=await (await request(uiPath)).text();
+ assert.ok(refHTML.includes('Equipo A REF SINTETICO')&&refHTML.includes('Equipo B REF SINTETICO'));
+ const linkedExport=refHTML.match(/href="([^"]+)"[^>]*>Exportar Excel completo por cuenta</)?.[1].replaceAll('&amp;','&');
+ assert.match(linkedExport,/base=referencia/);
+ assert.ok(!linkedExport.includes('foto_ref='));
+ const refBinary=await request(linkedExport);
+ assert.equal(refBinary.status,200);
+ const refBook=Buffer.from(await refBinary.arrayBuffer());
+ const refQuarters=await readSheet(refBook,'Por cuenta y trimestre');
+ const refMonthly=await readSheet(refBook,'Por cuenta y mes');
+ assert.equal(refQuarters.length,3,'las dos cuentas se exportan aunque la página tenga una');
+ assert.equal(refMonthly.length,7);
+ assert.deepEqual([...new Set(refMonthly.slice(1).map(row=>row[3]))],['Equipo A REF SINTETICO','Equipo B REF SINTETICO']);
+ assert.equal(refMonthly[1][19],'0.0064');
+ const filterPath=`/api/rentabilidad/anual?anio=2024&periodo=1&agrupar=account&base=referencia&equipo=1&foto_ref=${snapshot}`;
+ const filteredResponse=await request(filterPath);
+ assert.equal(filteredResponse.status,200);
+ const refFiltered=await filteredResponse.json();
+ assert.equal(refFiltered.row_count,1);assert.equal(refFiltered.year_revenue_usd,'150');
+ const filteredExport=filterPath+'&formato=xlsx&revision='+refFiltered.revision;
+ assert.equal((await fetch(appOrigin+filteredExport)).status,401);
+ const readerFile=await request(filteredExport);
+ assert.equal(readerFile.status,200);
+ const readerBytes=Buffer.from(await readerFile.arrayBuffer());
+ const adminFile=await request(filteredExport,true);
+ assert.equal(adminFile.status,200);
+ const adminBytes=Buffer.from(await adminFile.arrayBuffer());
+ const readerMovements=await readSheet(readerBytes,'Movimientos de Revenue');
+ assert.equal(readerMovements.length,7);
+ assert.deepEqual(await readSheet(adminBytes,'Movimientos de Revenue'),readerMovements,'ambos roles reciben los mismos movimientos publicados');
+ assert.deepEqual(await readSheet(adminBytes,'Por cuenta y mes'),await readSheet(readerBytes,'Por cuenta y mes'));
  const noPeriod=await (await request('/rentabilidad')).text();assert.ok(noPeriod.includes('Elegí un año'));
  assert.ok((await (await request('/rentabilidad?anio=1900')).text()).includes('Sin datos publicados para el año'));
  assert.ok((await (await request('/rentabilidad?anio=2026&cuenta=eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee')).text()).includes('Sin datos para los filtros seleccionados'));
@@ -80,5 +137,10 @@ export async function verifyAnnualRoa({request,appOrigin,sql}) {
  assert.equal(quarterTotal[4],q2.total.quarters[1].matched_roa.roa_percent);
  const quarterHTML=await (await request(quarterPath.replace('/api/rentabilidad/anual','/rentabilidad'))).text();
  assert.ok(quarterHTML.includes('ROA parcial')&&quarterHTML.includes('AUM disponible en 3 de 3 meses'));
+ if (!keepReference) {
+  sql(previousSnapshot
+   ? `update app_private.reference_snapshot_head set snapshot_id='${previousSnapshot}' where snapshot_id='${snapshot}'`
+   : `delete from app_private.reference_snapshot_head where snapshot_id='${snapshot}'`);
+ }
  console.log('OK ROA anual HTTP: roles, cuatro trimestres, filtros múltiples, estados, revisión y Excel con cifras idénticas a API/UI.');
 }

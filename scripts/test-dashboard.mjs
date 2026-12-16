@@ -181,7 +181,7 @@ try {
   });
   assert.ok(adminCookies.length > 0, "login emite cookies SSR usadas en todo el circuito admin");
   if (process.argv.includes("--annual-only")) {
-    await verifyAnnualRoa({request,appOrigin,sql});
+    await verifyAnnualRoa({request,appOrigin,sql,keepReference:true});
   } else {
   const base = "desde=2026-01&hasta=2026-02";
   const account = "20000000-0000-0000-0000-000000000001";

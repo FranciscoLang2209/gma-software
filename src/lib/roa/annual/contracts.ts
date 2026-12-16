@@ -28,6 +28,18 @@ export type AnnualMetric = {
   matched_roa?: AnnualCohort | null; matched_fee?: AnnualCohort | null;
 };
 export type AnnualEntity = { key: string; label: string; quarters: AnnualMetric[]; annual: AnnualMetric };
+export type AnnualAccountMonth = {
+  period: string; account_id: string; account_number: string | null; custodian: string;
+  team: string | null; advisor: string | null; client: string | null; service: string | null;
+  aum_usd: string | null; revenue_usd: string | null;
+  aum_rows: number; aum_values: number; revenue_rows: number; revenue_values: number;
+  annual_rate: string | null; rate_status: "vigente" | "obsoleta" | "ausente" | "no_aplica";
+  aum_batch_id: string | null;
+};
+export type AnnualRevenueMovement = {
+  id: string; account_id: string; period: string; payout_usd: string | null; batch_id: string;
+};
+export type AnnualAccountDetail = { months: AnnualAccountMonth[]; movements: AnnualRevenueMovement[] | null };
 export type AnnualParameters = {
   report_year: number; filters: { basis: "historica" | "referencia"; reference_snapshot?: string; reference?: ReferenceFilters; quarter?: number } & Partial<Record<typeof ANNUAL_FILTERS[keyof typeof ANNUAL_FILTERS], string[]>>;
   group_by: AnnualGroup; page_size: number; page_offset: number; sort_by: string; sort_direction: "asc" | "desc";
@@ -45,8 +57,10 @@ export type AnnualReport = {
   services?: AnnualEntity[];
   monthly?: { period: string; aum_usd: string | null; revenue_usd: string | null; aum_accounts: number; missing_aum: number; missing_revenue: number }[];
   observed_aum_average_usd?: string | null;
+  account_detail?: AnnualAccountDetail | null;
 };
 export const DEFAULT_TOLERANCE_BPS = "5";
+export const DEFAULT_ANNUAL_SCREEN_BASIS = "referencia";
 export function parseAnnualParameters(params: URLSearchParams): AnnualParameters {
   const allowed = ["anio", "periodo", "base", "foto_ref", "agrupar", "limite", "offset", "orden", "direccion", "revision", "tolerancia", "formato", ...Object.keys(ANNUAL_FILTERS), ...REFERENCE_PARAMETERS];
   for (const key of params.keys()) {
@@ -102,6 +116,15 @@ export function parseAnnualParameters(params: URLSearchParams): AnnualParameters
 export function annualSearch(search: Search) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(search)) for (const entry of Array.isArray(value) ? value : [value]) if (entry !== undefined && entry !== "") params.append(key, entry);
+  return params;
+}
+export function annualScreenSearch(search: Search) {
+  const params = annualSearch(search);
+  if (!params.has("base")) {
+    // Existing links without a base used the historical identifiers and revision.
+    const historicalLink = ["equipo", "comercial", "cliente", "revision"].some(key => params.has(key));
+    params.set("base", historicalLink ? "historica" : DEFAULT_ANNUAL_SCREEN_BASIS);
+  }
   return params;
 }
 export function annualHref(params: URLSearchParams, changes: Record<string, string | string[] | null> = {}, path = "/rentabilidad") {

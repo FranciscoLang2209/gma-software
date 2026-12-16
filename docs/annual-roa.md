@@ -43,7 +43,7 @@ La revisión cambia al publicar/corregir datos, tasas, referencias u opciones.
 | --- | --- |
 | `anio` | Obligatorio, 1900–9998. Sin año la pantalla invita a elegirlo. |
 | `custodio`, `equipo`, `comercial`, `cuenta`, `cliente`, `servicio` | Hasta 100 selecciones por dimensión, repitiendo el parámetro; OR dentro de dimensión y AND entre dimensiones. |
-| `base` | `historica` por defecto: equipo/FA con vigencias al cierre; cliente actual. `referencia`: etiquetas REF actuales, sin inferir identidades ni historia. |
+| `base` | La pantalla inicia con `referencia` y usa las etiquetas REF actuales, incluido `Grupo` para equipo. `historica` usa equipo y FA al cierre mensual y cliente actual. La API conserva `historica` como valor predeterminado cuando se omite el parámetro. |
 | `foto_ref` | UUID de foto REF; obligatorio al seleccionar equipo/FA/cliente en esa base. Cambio de foto devuelve 409. |
 | Valores de entidades | UUID internos en base histórica; `sin_asignar` para equipo/FA/cliente. REF usa representantes de etiqueta de la foto publicada. Cuenta y custodio siempre UUID. Identificadores externos siguen como texto de presentación. |
 | `servicio` | Advisory, Brokerage o sin_clasificar. Ausencia incluye todas las etiquetas y cuentas sin clasificar. |
@@ -51,7 +51,7 @@ La revisión cambia al publicar/corregir datos, tasas, referencias u opciones.
 | `orden`, `direccion` | label o aum/revenue/roa/fee/difference_q1–q4; asc/desc. Orden decimal global, nulos al final, desempate por clave. |
 | `limite`, `offset`, `revision` | 25/0 por defecto, límite UI/API 250; páginas siguientes requieren revisión. Los totales no dependen de la página. |
 | `tolerancia` | 0–100 bps, dos decimales; inicial 5, provisional y configurable por consulta. Se incluye en revisión, UI y Excel. |
-| `formato=xlsx` | Exporta todas las entidades en un solo snapshot SQL, hasta 10.000. Excederlo devuelve 413 y pide acotar filtros; nunca entrega una exportación truncada. |
+| `formato=xlsx` | Exporta todas las entidades en un solo snapshot SQL, hasta 10.000. Con `agrupar=account` incluye también el detalle mensual y hasta 100.000 movimientos de Revenue. Si se supera un límite, devuelve 413 y pide acotar filtros. |
 
 Se conservan también filtros REF heredados (`ref_snapshot`, `ref_cliente`,
 `ref_comercial`, `ref_equipo`). Las opciones excluyen su propio filtro para permitir
@@ -118,6 +118,23 @@ incluso las que comienzan con `=`, se escriben como texto. Excel puede limitar
 sus celdas numéricas a 15 dígitos significativos; la tercera hoja conserva el valor
 original del reporte. Los ceros se exportan como números y N/D como texto.
 La descarga enlazada desde UI exige su revisión; si cambian datos devuelve 409.
+
+Al elegir **Agrupar por → Cuenta**, **Exportar Excel completo por cuenta**
+agrega tres hojas con encabezados fijos y filtros de Excel:
+
+- **Por cuenta y trimestre** incluye AUM promedio, Revenue, ROA, Fee Advisory,
+  desvío y estado con una fila por cuenta y trimestre de la selección.
+- **Por cuenta y mes** incluye las etiquetas de la base activa, el servicio,
+  la foto AUM y el Revenue conocido, recuentos de valores, tasa si aplica e ID
+  de importación de AUM cuando hay una foto publicada.
+- **Movimientos de Revenue** incluye una fila por Payout broker publicado con
+  mes, importe, ID de movimiento e ID de importación. Conserva repeticiones.
+
+Las tres hojas se relacionan por ID de cuenta. El número externo se escribe
+como texto para preservar ceros iniciales. Las celdas numéricas faltantes
+quedan vacías y los valores exactos se incluyen en columnas de texto. El
+detalle sale de los mismos cuenta-meses del reporte bajo la misma revisión.
+La consulta entrega la misma proyección publicada a admin y lector.
 
 ## Integridad y pendientes del negocio
 

@@ -1,5 +1,31 @@
 # App Papá — Progreso
 
+## Filtro por equipo y Excel completo por cuenta — 2026-12-16
+
+Implementado localmente en Rentabilidad. El filtro Equipo comercial usa
+`Grupo` de la última foto REF publicada por defecto. La base con vigencias
+sigue disponible. El menú se abre dentro del formulario para que Aplicar
+filtros siga accesible. La pantalla informa cuando todavía falta publicar REF.
+
+Agrupar por Cuenta habilita el Excel completo de la selección con tablas
+filtrables por cuenta y trimestre, por cuenta y mes y por movimiento de Revenue.
+Incluye importes exactos, identificadores como texto y faltantes distintos de
+cero. El detalle bajo la misma revisión que la matriz sale de la proyección
+publicada y funciona para admin y lector. Ver [contrato de exportación](annual-roa.md#exportación).
+
+La suite SQL sobre PostgreSQL temporal verificó una descarga de 800 cuentas
+con 9.600 cuenta-meses y 9.600 movimientos. La proyección completa demoró
+aproximadamente 1,4 s en esa ejecución local. Pasaron las 104 pruebas unitarias,
+lint, TypeScript y build. Pasaron el recorrido HTTP integral y Chrome en
+1440 y 390 px con datos sintéticos. En el build final se comprobó la selección de
+un equipo REF desde el menú, la generación del Excel con el mismo filtro, la
+exportación de todas las páginas y el estado sin foto REF. Las hojas mensuales
+y de movimientos coincidieron para admin y lector.
+
+Supabase GMA registró la migración `20261216135104` con el mismo SQL probado
+localmente. El historial previo, los permisos del reporte y las huellas de
+AUM, Revenue, tasas y alcances activos coinciden antes y después.
+
 ## Reporte anual de rentabilidad — implementación local, 2026-12-11
 
 Completada la solicitud de reporte anual en `/rentabilidad?anio=…`: Q1–Q4,

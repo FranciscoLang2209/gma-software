@@ -44,11 +44,15 @@ select pg_temp.assert_true(public.quarterly_roa_report(2024,1,service_filter=>'B
 \o
 \timing on
 select public.annual_roa_report(2024,filters=>'{"service":["Brokerage"]}',group_by=>'account',page_size=>250) annual \gset
-select public.annual_roa_report(2024,filters=>'{"service":["Brokerage"]}',group_by=>'account',page_size=>10000) export_report \gset
+select public.annual_roa_report(2024,filters=>'{"service":["Brokerage"],"account_detail":true}',
+ group_by=>'account',page_size=>10000,expected_revision=>:'annual'::jsonb->>'revision') export_report \gset
 \timing off
 \o /dev/null
 select pg_temp.assert_true(:'annual'::jsonb->>'row_count'='800' and jsonb_array_length(:'annual'::jsonb->'rows')=250,'800 cuentas anuales paginadas');
 select pg_temp.assert_true(:'export_report'::jsonb->'total'=:'annual'::jsonb->'total' and jsonb_array_length(:'export_report'::jsonb->'rows')=800,'exportación anual completa conserva total, sin N+1');
+select pg_temp.assert_true(jsonb_array_length(:'export_report'::jsonb#>'{account_detail,months}')=9600
+ and jsonb_array_length(:'export_report'::jsonb#>'{account_detail,movements}')=9600,
+ 'exportación incluye todas las fotos de AUM y todos los movimientos de Revenue del ejercicio');
 select pg_temp.assert_true((:'annual'::jsonb#>>'{total,quarters,0,roa_percent}')::numeric=1.2 and (:'annual'::jsonb#>>'{total,quarters,1,roa_percent}')::numeric=1.2,'cuatro trimestres calculados con doce meses');
 select pg_temp.assert_true(:'annual'::jsonb->>'period_months'='12' and (:'annual'::jsonb#>>'{total,annual,roa_percent}')::numeric=1.2,'doce meses, ratio anual recalculado');
 reset role;
