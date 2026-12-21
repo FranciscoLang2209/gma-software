@@ -1155,7 +1155,7 @@ footer { color: var(--gma-muted); }
 .search-select { display: flex; flex-direction: column; gap: .35rem; min-width: 0; }
 
 /* Rentabilidad anual: una matriz, filtros independientes de la agrupación. */
-.annual-filters .import-form { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; }
+.annual-filters .import-form { grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: start; }
 .annual-filters .import-form > label, .annual-filter { min-width: 0; }
 .annual-filter > label { display: block; margin-bottom: 7px; font-size: 12px; font-weight: 600; }
 .annual-multiselect > summary { cursor: pointer; border: 1px solid var(--gma-border); border-radius: 6px; padding: 9px 12px; background: white; font-size: 13px; }
@@ -1165,8 +1165,16 @@ footer { color: var(--gma-muted); }
 .annual-choice-list label { display: flex; align-items: center; gap: 8px; padding: 8px 2px; font-size: 12px; overflow-wrap: anywhere; }
 .annual-choice-list input { width: 16px; height: 16px; flex-shrink: 0; }
 .annual-choices .text-action { border: 0; background: none; color: #204c6b; font-size: 11px; cursor: pointer; margin-top: 10px; text-align: left; }
-.annual-advanced { font-size: 12px; }
-.annual-advanced summary { cursor: pointer; padding: 8px 0; }
+.annual-advanced { grid-column: 1 / -1; font-size: 13px; }
+.annual-advanced > summary { cursor: pointer; padding: 8px 0; color: var(--gma-navy); font-weight: 600; }
+.annual-advanced-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 16px; margin: 8px 0; }
+.annual-advanced-fields small, .annual-advanced > small { color: var(--gma-muted); }
+.annual-filters .report-actions { grid-column: 1 / -1; }
+.annual-filter-status:empty { margin: 0; }
+@media (min-width: 451px) {
+  .annual-advanced:not([open]) { grid-column: 1; }
+  .annual-filters .report-actions { grid-column: 2 / -1; justify-content: flex-end; }
+}
 .annual-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 24px 0 18px; }
 .annual-toolbar p { margin: 6px 0 0; color: var(--gma-muted); font-size: 13px; }
 .roa-exclusion-link { display: inline-block; margin-top: 4px; font-size: 12px; }
@@ -1192,6 +1200,10 @@ footer { color: var(--gma-muted); }
 .annual-view-switch button { border: 1px solid var(--gma-border); border-radius: 6px; padding: 7px 10px; background: white; color: #204c6b; cursor: pointer; font-size: 11px; }
 .annual-view-switch button[aria-pressed="true"] { background: #204c6b; color: white; }
 .annual-comparison-list { max-height: 140px; overflow: auto; font-size: 11px; }
+.annual-matrix-heading { flex-wrap: wrap; margin-bottom: 14px; }
+.annual-matrix-heading small { display: block; margin-top: 4px; color: var(--gma-muted); }
+.annual-grouping { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+.annual-grouping .ui-select-trigger { width: 180px; max-width: 100%; }
 .annual-matrix { max-height: 670px; overflow: auto; border: 1px solid var(--gma-border); border-radius: 8px; }
 .annual-matrix table { border-collapse: separate; border-spacing: 0; table-layout: auto; width: 100%; font-size: 12px; }
 .annual-matrix th, .annual-matrix td { padding: 12px 14px; border-right: 1px solid #e5eaf0; border-bottom: 1px solid #e5eaf0; min-width: 110px; font-variant-numeric: tabular-nums; vertical-align: top; }

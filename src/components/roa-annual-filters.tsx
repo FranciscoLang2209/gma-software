@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@radix-ui/themes";
 import { Select } from "./ui/select";
-import { ANNUAL_DIMENSIONS, ANNUAL_FILTERS, ANNUAL_REFERENCE_FILTERS, DEFAULT_TOLERANCE_BPS, FILTER_LABELS, annualHref, type AnnualReport } from "@/lib/roa/annual/contracts";
+import { ANNUAL_DIMENSIONS, ANNUAL_FILTERS, ANNUAL_REFERENCE_FILTERS, DEFAULT_TOLERANCE_BPS, FILTER_LABELS, annualHref, type AnnualGroup, type AnnualReport } from "@/lib/roa/annual/contracts";
 import { textSearchKey } from "@/lib/data/normalization";
 
 function MultiChoice({ name, options, selected, emptyLabel, onChange }: { name: keyof typeof ANNUAL_FILTERS; options: { id: string; label: string }[]; selected: string[]; emptyLabel?: string; onChange: (value: string[]) => void }) {
@@ -64,6 +64,10 @@ export function AnnualRoaFilters({ query, report }: { query: string; report?: An
   const teamEmpty = !/^\d{4}$/.test(params.get("anio") ?? "") ? "Elegí un año para ver los equipos disponibles."
     : !snapshot ? "Todavía no hay una foto REF publicada."
     : "No hay equipos en el REF para esta selección.";
+  const filter = (name: keyof typeof ANNUAL_FILTERS) => {
+    const available = !snapshot && ANNUAL_REFERENCE_FILTERS.includes(name) ? [] : options[ANNUAL_FILTERS[name]] ?? [];
+    return <MultiChoice name={name} options={available} selected={params.getAll(name)} emptyLabel={name === "equipo" && !message ? teamEmpty : undefined} onChange={entries => update(name, entries)} />;
+  };
   return <section className="panel report-filters annual-filters" aria-label="Filtros del reporte anual"><form className="import-form" onSubmit={event => {
     event.preventDefault(); const next = new URLSearchParams(params); next.delete("offset"); next.delete("revision");
     pinReferenceSelection(next, snapshot);
@@ -71,15 +75,24 @@ export function AnnualRoaFilters({ query, report }: { query: string; report?: An
   }}>
     <label>Año<input name="anio" type="number" required min={1900} max={9998} value={params.get("anio") ?? ""} onChange={e => update("anio", e.target.value)} placeholder="Seleccionar año" /></label>
     <label>Trimestre<Select aria-label="Trimestre" name="periodo" value={params.get("periodo") ?? ""} onChange={e => update("periodo", e.target.value)}><option value="">Todos</option>{[1, 2, 3, 4].map(q => <option key={q} value={q}>Q{q}</option>)}</Select></label>
-    {Object.entries(ANNUAL_FILTERS).map(([name, dimension]) => {
-      const available = !snapshot && ANNUAL_REFERENCE_FILTERS.includes(name) ? [] : options[dimension] ?? [];
-      return <MultiChoice key={name} name={name as keyof typeof ANNUAL_FILTERS} options={available} selected={params.getAll(name)} emptyLabel={name === "equipo" && !message ? teamEmpty : undefined} onChange={entries => update(name, entries)} />;
-    })}
-    <label>Agrupar por<Select aria-label="Agrupar por" name="agrupar" value={params.get("agrupar") ?? "total"} onChange={e => update("agrupar", e.target.value)}>{Object.entries(ANNUAL_DIMENSIONS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select></label>
-    <details className="annual-advanced"><summary>Parámetros de comparación</summary><label>Tolerancia Advisory · bps<input name="tolerancia" type="number" min="0" max="100" step="0.01" value={params.get("tolerancia") ?? DEFAULT_TOLERANCE_BPS} onChange={e => update("tolerancia", e.target.value)} /></label><small>5 bps provisional; pendiente de validación.</small></details>
+    {filter("equipo")}
+    {filter("custodio")}
+    {filter("servicio")}
+    <details className="annual-advanced">
+      <summary>Más filtros</summary>
+      <div className="annual-advanced-fields">
+        {filter("cuenta")}
+        {filter("cliente")}
+        {filter("comercial")}
+        <div>
+          <label>Tolerancia Advisory · bps<input name="tolerancia" type="number" min="0" max="100" step="0.01" value={params.get("tolerancia") ?? DEFAULT_TOLERANCE_BPS} onChange={e => update("tolerancia", e.target.value)} /></label>
+          <small>5 bps provisional, pendiente de validación.</small>
+        </div>
+      </div>
+      <small>Las selecciones de un mismo filtro se combinan con O, y entre filtros con Y. Equipo, FA y cliente usan la foto REF de la consulta.</small>
+    </details>
     <div className="report-actions"><Button type="submit" disabled={pending} highContrast>{pending ? "Consultando…" : "Aplicar filtros"}</Button><a href="/rentabilidad">Limpiar filtros</a></div>
-  </form><p role="status" aria-live="polite">{message || "Los filtros seleccionan el universo. Agrupar por cambia las filas. Selecciones de una misma dimensión se combinan con O; entre dimensiones, con Y."}</p>
-  <small>Equipo, FA y cliente se toman del último REF publicado.</small>
+  </form><p className="annual-filter-status" role="status">{message}</p>
   {report && <div className="annual-filter-chips" aria-label="Filtros activos">
     {Object.entries(ANNUAL_FILTERS).flatMap(([name, dimension]) => {
       const applied = new URLSearchParams(query);
@@ -92,4 +105,18 @@ export function AnnualRoaFilters({ query, report }: { query: string; report?: An
   </div>}
   {params.has("ref_snapshot") && <p>También se conserva una selección REF heredada del enlace. Limpiar filtros elimina esa selección.</p>}
   </section>;
+}
+
+export function AnnualRoaGrouping({ query, group }: { query: string; group: AnnualGroup }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  return <label className="annual-grouping">
+    Agrupar por
+    <Select aria-label="Agrupar por" value={group} disabled={pending} onChange={event => {
+      const href = annualHref(new URLSearchParams(query), { agrupar: event.target.value });
+      startTransition(() => router.push(href + "#matriz"));
+    }}>
+      {Object.entries(ANNUAL_DIMENSIONS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+    </Select>
+  </label>;
 }

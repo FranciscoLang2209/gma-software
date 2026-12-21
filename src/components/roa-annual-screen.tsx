@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { AnnualRoaFilters } from "./roa-annual-filters";
+import { AnnualRoaFilters, AnnualRoaGrouping } from "./roa-annual-filters";
 import { AnnualRoaCharts } from "./roa-annual-chart";
 import { AnnualRoaExclusionsScreen } from "./roa-annual-exclusions";
 import { MetricCard } from "./metric-card";
@@ -145,7 +145,11 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
             return <tr key={service.key}><th scope="row"><Link href={annualHref(params, { servicio: service.key })}>{service.key === "sin_clasificar" ? "Sin clasificar" : service.label}</Link></th><td>{usd(v.aum_average_usd)}</td><td>{usd(v.revenue_usd)}</td><td>{percent(v.roa_percent)}<small>{metricStatus(m)}</small></td>{advisoryEntity && <><td>{percent(v.fee_percent)}</td><td>{bps(v.difference_bps)}</td></>}</tr>;
           })}</tbody></table></div>
       </section>}
-      <section className="panel report-section" id="matriz"><div className="roa-section-heading"><h2>Matriz de rentabilidad trimestral</h2><span>{report.row_count} entidades</span></div>
+      <section className="panel report-section" id="matriz">
+        <div className="roa-section-heading annual-matrix-heading">
+          <div><h2>Matriz de rentabilidad trimestral</h2><small>{report.row_count} entidades</small></div>
+          <AnnualRoaGrouping query={params.toString()} group={report.group_by} />
+        </div>
         {report.group_by === "account" && report.account_diagnostics && <p>Abrí «Bases de ROA y Fee» en cada cuenta para ver qué meses o tasas limitan su participación en la base comparable.</p>}
         <Matrix report={report} params={params} />
         <nav className="import-pagination" aria-label="Paginación anual">{report.offset > 0 && <Link href={annualHref(params, { offset: String(Math.max(0, report.offset - report.limit)), revision: report.revision }) + "#matriz"}>Anterior</Link>}<span>{report.rows.length ? `${report.offset + 1}–${report.offset + report.rows.length} de ${report.row_count}` : "Sin filas en esta página"}</span>{report.offset + report.limit < report.row_count && <Link href={annualHref(params, { offset: String(report.offset + report.limit), revision: report.revision }) + "#matriz"}>Siguiente</Link>}</nav>
