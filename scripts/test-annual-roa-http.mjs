@@ -93,6 +93,8 @@ export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false
  const uiPath='/rentabilidad?anio=2024&periodo=1&agrupar=account&limite=1';
  const refHTML=await (await request(uiPath)).text();
  assert.ok(refHTML.includes('Equipo A REF SINTETICO')&&refHTML.includes('Equipo B REF SINTETICO'));
+ assert.ok(refHTML.includes('Bases de ROA y Fee'));
+ assert.match(refHTML,/ROA ·\s*(?:<!-- -->)?Incluida/);
  assert.ok(!refHTML.includes('Base de equipo, FA y cliente'));
  const legacyHTML=await (await request(uiPath+'&base=historica&equipo='+account)).text();
  assert.ok(legacyHTML.includes('Equipo A REF SINTETICO')&&legacyHTML.includes('Se quitaron los filtros de asignaciones con vigencia del enlace'));
@@ -108,6 +110,9 @@ export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false
  const refBook=Buffer.from(await refBinary.arrayBuffer());
  const refQuarters=await readSheet(refBook,'Por cuenta y trimestre');
  const refMonthly=await readSheet(refBook,'Por cuenta y mes');
+ const refDiagnostics=await readSheet(refBook,'Bases ROA y Fee por cuenta');
+ assert.equal(refDiagnostics.length,3,'la base comparable incluye ambas cuentas aunque la pantalla esté paginada');
+ assert.ok(refDiagnostics.slice(1).every(row=>row[3]==='Q1' && row[6]==='Incluida' && row[8]==='Incluida'));
  assert.equal(refQuarters.length,3,'las dos cuentas se exportan aunque la página tenga una');
  assert.equal(refMonthly.length,7);
  assert.deepEqual([...new Set(refMonthly.slice(1).map(row=>row[3]))],['Equipo A REF SINTETICO','Equipo B REF SINTETICO']);
@@ -131,6 +136,7 @@ export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false
  assert.deepEqual(await readSheet(adminBytes,'Por cuenta y mes'),await readSheet(readerBytes,'Por cuenta y mes'));
  const clientUI=uiPath.replace('agrupar=account','agrupar=client');
  const clientHTML=await (await request(clientUI)).text();
+ assert.ok(clientHTML.includes('Ver bases de ROA y Fee por cuenta'));
  const clientExport=clientHTML.match(/href="([^"]+)"[^>]*>Exportar Excel con la base completa</)?.[1].replaceAll('&amp;','&');
  assert.match(clientExport,/formato=xlsx-completo/);
  assert.match(clientExport,/agrupar=client/);
@@ -147,6 +153,7 @@ export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false
  const clientMonthly=await readSheet(clientReaderBook,'Por cuenta y mes');
  assert.equal(clientMonthly.length,7);
  assert.deepEqual([...new Set(clientMonthly.slice(1).map(row=>row[20]))],['1','2']);
+ assert.deepEqual(await readSheet(clientReaderBook,'Bases ROA y Fee por cuenta'),await readSheet(clientAdminBook,'Bases ROA y Fee por cuenta'));
  const clientMovements=await readSheet(clientReaderBook,'Movimientos de Revenue');
  assert.equal(clientMovements.length,10);
  assert.equal(clientMovements.slice(1).reduce((sum,row)=>sum+BigInt(row[4]),0n),450n);
@@ -165,6 +172,7 @@ export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false
  assert.equal(filteredClientFile.status,200);
  const filteredClientBook=Buffer.from(await filteredClientFile.arrayBuffer());
  assert.equal((await readSheet(filteredClientBook,'Por cliente y trimestre')).length,2);
+ assert.equal((await readSheet(filteredClientBook,'Bases ROA y Fee por cuenta')).length,2);
  assert.equal((await readSheet(filteredClientBook,'Movimientos de Revenue')).length,7);
  const noPeriod=await (await request('/rentabilidad')).text();assert.ok(noPeriod.includes('Elegí un año'));
  assert.ok((await (await request('/rentabilidad?anio=1900')).text()).includes('Sin datos publicados para el año'));
@@ -177,6 +185,8 @@ export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false
  assert.equal(q2.total.quarters[1].matched_roa.revenue_usd,'1275');
  assert.equal(q2.total.quarters[1].roa_percent,null);
  assert.equal(q2.total.quarters[1].matched_roa.accounts,1);
+ const q2Accounts=await (await request(quarterPath.replace('agrupar=custodian','agrupar=account'))).json();
+ assert.ok(q2Accounts.account_diagnostics.some(d=>d.roa_status==='excluido' && d.missing_months.some(m=>m.aum==='sin_publicacion')));
  assert.equal((await request(quarterPath.replace('periodo=2','periodo=0'))).status,400);
  const quarterBytes=Buffer.from(await (await request(quarterPath+'&formato=xlsx&revision='+q2.revision)).arrayBuffer());
  const quarterExact=await readSheet(quarterBytes,'Decimales exactos');

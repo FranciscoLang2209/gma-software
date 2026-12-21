@@ -4,7 +4,7 @@ import { AnnualRoaFilters } from "./roa-annual-filters";
 import { AnnualRoaCharts } from "./roa-annual-chart";
 import { MetricCard } from "./metric-card";
 import { EmptyState } from "./empty-state";
-import { ANNUAL_DIMENSIONS, ANNUAL_FILTERS, ANNUAL_REFERENCE_FILTERS, annualHref, annualScreenSearch, displayedMetric, includesAdvisory, metricCoverage, metricStatus, parseAnnualParameters, reportQuarters, type AnnualEntity, type AnnualMetric, type AnnualReport } from "@/lib/roa/annual/contracts";
+import { ACCOUNT_COHORT_STATUS, ANNUAL_DIMENSIONS, ANNUAL_FILTERS, ANNUAL_REFERENCE_FILTERS, accountCoverage, annualHref, annualScreenSearch, displayedMetric, includesAdvisory, metricCoverage, metricStatus, parseAnnualParameters, reportQuarters, type AnnualAccountDiagnostic, type AnnualEntity, type AnnualMetric, type AnnualReport } from "@/lib/roa/annual/contracts";
 import { queryAnnualRoa } from "@/lib/roa/annual/server";
 import { roaFailure } from "@/lib/roa/server";
 import { dateLabel, exact, monthLabel, percent, usd, usdRounded, type Search } from "@/lib/queries/presentation";
@@ -17,8 +17,24 @@ function Coverage({ metric: m }: { metric: AnnualMetric }) {
     {m.roa_percent === null && m.matched_roa && <p>Base del ROA parcial: AUM promedio de {usd(m.matched_roa.aum_average_usd)}, {percent(m.matched_roa.observed_aum_coverage_percent)} del AUM observado, y Revenue de {usd(m.matched_roa.revenue_usd)}. Exige tres meses con fotos válidas y movimientos con importe para cada cuenta. La pertenencia a la base puede cambiar entre trimestres.</p>}
     {m.matched_fee && <p>Base con tasa publicada: {m.matched_fee.accounts} cuentas, ROA comparable {percent(m.matched_fee.roa_percent)}, AUM promedio {usd(m.matched_fee.aum_average_usd)} y Revenue {usd(m.matched_fee.revenue_usd)}.</p>}<p>Cobertura de cuentas con alguna tasa: {percent(m.rate_account_coverage_percent)}. Cobertura de AUM con tasa: {percent(m.rate_aum_coverage_percent)}.</p>{m.has_negative_aum && <p>Incluye fotos AUM negativas. La comparación Advisory requiere bases no negativas.</p>}</>;
 }
+function AccountCoverage({ diagnostic }: { diagnostic: AnnualAccountDiagnostic }) {
+  const reasons = accountCoverage(diagnostic);
+  return <div>
+    <strong>Q{diagnostic.q} · Base comparable</strong>
+    <p>ROA · {ACCOUNT_COHORT_STATUS[diagnostic.roa_status]}</p>
+    {reasons.roa.length > 0 && <ul>{reasons.roa.map(reason => <li key={reason}>{reason}</li>)}</ul>}
+    <p>Fee · {ACCOUNT_COHORT_STATUS[diagnostic.fee_status]}</p>
+    {reasons.fee.length > 0 && <ul>{reasons.fee.map(reason => <li key={reason}>{reason}</li>)}</ul>}
+  </div>;
+}
 function Matrix({ report, params }: { report: AnnualReport; params: URLSearchParams }) {
   const quarters = reportQuarters(report);
+  const accountDiagnostics = new Map<string, AnnualAccountDiagnostic[]>();
+  for (const diagnostic of report.account_diagnostics ?? []) {
+    const existing = accountDiagnostics.get(diagnostic.account_id);
+    if (existing) existing.push(diagnostic);
+    else accountDiagnostics.set(diagnostic.account_id, [diagnostic]);
+  }
   const fromMonth = String((quarters[0] - 1) * 3 + 1).padStart(2, "0");
   const toMonth = String(quarters[quarters.length - 1] * 3).padStart(2, "0");
   const hasFee = !report.services ? includesAdvisory(report) : report.services.length === 1 && includesAdvisory(report);
@@ -37,6 +53,9 @@ function Matrix({ report, params }: { report: AnnualReport; params: URLSearchPar
     return <tr key={total ? "consolidated-total" : entity.key} className={total ? "annual-total" : undefined}><th scope="row">
       {drillDown ? <Link href={drillDown}>{entity.label}<small>Profundizar →</small></Link> : total ? "Total consolidado" : entity.label}
       {report.group_by === "account" && !total && <Link href={`/cuentas/${entity.key}?desde=${report.year}-${fromMonth}&hasta=${report.year}-${toMonth}`}>Detalle mensual de la cuenta</Link>}
+      {!total && accountDiagnostics.has(entity.key) && <details><summary>Bases de ROA y Fee</summary>
+        {accountDiagnostics.get(entity.key)?.map(d => <AccountCoverage key={d.q} diagnostic={d} />)}
+      </details>}
       <details><summary>Cobertura</summary>{quarters.map(q => <div key={q}><strong>Q{q}</strong><Coverage metric={entity.quarters[q - 1]} /></div>)}</details>
     </th>{metrics.flatMap(metric => quarters.map(q => {
       const m = entity.quarters[q - 1], shown = displayedMetric(m);
@@ -88,7 +107,7 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
   return <>
     <div className="annual-toolbar">
       <div><strong>{quarter ? period : `Ejercicio ${report.year}`}</strong><p>{ANNUAL_DIMENSIONS[report.group_by]} · {report.published_at ? `Actualizado el ${dateLabel(report.published_at)}` : "Publicaciones del período"}</p></div>
-      <div><a className="annual-export" href={exportUrl}>Exportar Excel con la base completa</a><p>Incluye todas las filas de la selección, AUM mensual y movimientos de Revenue.</p></div>
+      <div><a className="annual-export" href={exportUrl}>Exportar Excel con la base completa</a><p>Incluye todos los datos de la selección y las bases de ROA y Fee por cuenta.</p></div>
     </div>
     {resetHistoricalFilters && <p role="status">Se quitaron los filtros de asignaciones con vigencia del enlace. Podés seleccionarlos de nuevo con el último REF publicado.</p>}
     <AnnualRoaFilters key={params.toString()} query={params.toString()} report={report} />
@@ -104,6 +123,7 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
         </div>
         <div className="annual-coverage-actions">
           <a href="#meses">Ver cobertura mensual</a>
+          {report.group_by !== "account" && <Link href={annualHref(params, { agrupar: "account" }) + "#matriz"}>Ver bases de ROA y Fee por cuenta</Link>}
           {admin && <Link href={`/calidad-datos?desde=${monthly[0]?.period.slice(0, 7) ?? report.year + "-01"}&hasta=${monthly.at(-1)?.period.slice(0, 7) ?? report.year + "-12"}`}>Revisar calidad de datos</Link>}
         </div>
       </section>
@@ -122,6 +142,7 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
           })}</tbody></table></div>
       </section>}
       <section className="panel report-section" id="matriz"><div className="roa-section-heading"><h2>Matriz de rentabilidad trimestral</h2><span>{report.row_count} entidades</span></div>
+        {report.group_by === "account" && report.account_diagnostics && <p>Abrí «Bases de ROA y Fee» en cada cuenta para ver qué meses o tasas limitan su participación en la base comparable.</p>}
         <Matrix report={report} params={params} />
         <nav className="import-pagination" aria-label="Paginación anual">{report.offset > 0 && <Link href={annualHref(params, { offset: String(Math.max(0, report.offset - report.limit)), revision: report.revision }) + "#matriz"}>Anterior</Link>}<span>{report.rows.length ? `${report.offset + 1}–${report.offset + report.rows.length} de ${report.row_count}` : "Sin filas en esta página"}</span>{report.offset + report.limit < report.row_count && <Link href={annualHref(params, { offset: String(report.offset + report.limit), revision: report.revision }) + "#matriz"}>Siguiente</Link>}</nav>
       </section>

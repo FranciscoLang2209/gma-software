@@ -29,13 +29,57 @@ export type AnnualMetric = {
   matched_roa?: AnnualCohort | null; matched_fee?: AnnualCohort | null;
 };
 export type AnnualEntity = { key: string; label: string; quarters: AnnualMetric[]; annual: AnnualMetric };
+export const MONTH_STATES = {
+  sin_publicacion: "Sin publicación del custodio",
+  sin_filas: "Sin registros de la cuenta",
+  sin_importe: "Sin importe",
+  importe_parcial: "Importes parciales",
+  duplicado: "Más de una foto",
+  negativo: "Saldo negativo",
+  cero: "Importe conocido igual a cero",
+  con_importe: "Importe conocido",
+} as const;
+type MonthState = keyof typeof MONTH_STATES;
+type RateStatus = "vigente" | "obsoleta" | "ausente" | "no_aplica";
+type CohortStatus = "incluido" | "excluido" | "trimestre_abierto";
+export type AnnualAccountDiagnostic = {
+  q: number; account_id: string; label: string; service: string | null;
+  roa_status: CohortStatus; fee_status: CohortStatus | "no_aplica";
+  months: number; zero_aum: boolean; rate_status: RateStatus;
+  missing_months: { period: string; aum: MonthState; revenue: MonthState }[] | null;
+};
+
+export function accountCoverage(d: AnnualAccountDiagnostic) {
+  const roa: string[] = [];
+  const fee: string[] = [];
+  if (d.roa_status === "trimestre_abierto") roa.push("Trimestre abierto");
+  if (d.months < 3) roa.push(`${d.months}/3 meses en la selección`);
+  if (d.zero_aum) roa.push("AUM acumulado del trimestre igual a cero");
+  for (const month of d.missing_months ?? []) {
+    const period = month.period.slice(0, 7);
+    if (month.aum !== "cero" && month.aum !== "con_importe") roa.push(`${period} · AUM: ${MONTH_STATES[month.aum]}`);
+    if (month.revenue !== "cero" && month.revenue !== "con_importe") roa.push(`${period} · Revenue: ${MONTH_STATES[month.revenue]}`);
+  }
+  if (d.fee_status === "trimestre_abierto") fee.push("Trimestre abierto");
+  if (d.fee_status === "no_aplica") fee.push(d.service === "Brokerage" ? "Servicio Brokerage" : "Servicio sin clasificar como Advisory");
+  if (d.fee_status === "excluido" && d.roa_status === "excluido") fee.push("Requiere una base comparable de ROA");
+  if (d.rate_status === "ausente") fee.push("Sin tasa Advisory publicada");
+  if (d.rate_status === "obsoleta") fee.push("Tasa Advisory invalidada");
+  return { roa, fee };
+}
+
+export const ACCOUNT_COHORT_STATUS = {
+  incluido: "Incluida", excluido: "Fuera de la base", trimestre_abierto: "Trimestre abierto", no_aplica: "No aplica",
+} as const;
+
 export type AnnualAccountMonth = {
   period: string; account_id: string; account_number: string | null; custodian: string;
   team: string | null; advisor: string | null; client: string | null; service: string | null;
   client_key: string;
   aum_usd: string | null; revenue_usd: string | null;
   aum_rows: number; aum_values: number; revenue_rows: number; revenue_values: number;
-  annual_rate: string | null; rate_status: "vigente" | "obsoleta" | "ausente" | "no_aplica";
+  annual_rate: string | null; rate_status: RateStatus;
+  aum_state?: MonthState; revenue_state?: MonthState;
   aum_batch_id: string | null;
 };
 export type AnnualRevenueMovement = {
@@ -44,6 +88,7 @@ export type AnnualRevenueMovement = {
 };
 export type AnnualAccountDetail = {
   months: AnnualAccountMonth[]; movements: AnnualRevenueMovement[] | null; includes_source_columns: boolean;
+  diagnostics?: AnnualAccountDiagnostic[];
 };
 export type AnnualParameters = {
   report_year: number; filters: { basis: "historica" | "referencia"; reference_snapshot?: string; reference?: ReferenceFilters; quarter?: number } & Partial<Record<typeof ANNUAL_FILTERS[keyof typeof ANNUAL_FILTERS], string[]>>;
@@ -62,6 +107,7 @@ export type AnnualReport = {
   services?: AnnualEntity[];
   monthly?: { period: string; aum_usd: string | null; revenue_usd: string | null; aum_accounts: number; missing_aum: number; missing_revenue: number }[];
   observed_aum_average_usd?: string | null;
+  account_diagnostics?: AnnualAccountDiagnostic[];
   account_detail?: AnnualAccountDetail | null;
 };
 export const DEFAULT_TOLERANCE_BPS = "5";

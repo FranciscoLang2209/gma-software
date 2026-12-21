@@ -37,6 +37,11 @@ export async function verifyAnnualRoaBrowser({page,appOrigin,artifacts}) {
  await page.getByRole('link',{name:'Exportar Excel con la base completa',exact:true}).click();
  const download=await downloadEvent;assert.equal(download.suggestedFilename(),'gma-rentabilidad-2024-base-completa.xlsx');
  assert.equal(await download.failure(),null);
+ await page.getByRole('link',{name:'Ver bases de ROA y Fee por cuenta',exact:true}).click();
+ await page.waitForURL(url=>url.searchParams.get('agrupar')==='account');
+ const diagnoses=page.locator('.annual-matrix tbody details').filter({has:page.getByText('Bases de ROA y Fee',{exact:true})}).first();
+ await diagnoses.locator('summary').click();
+ await diagnoses.getByText('ROA · Incluida',{exact:true}).first().waitFor({state:'visible'});
  await page.goto(appOrigin+base);await page.waitForLoadState('networkidle');
  const teamChoice=page.locator('.annual-filter').filter({has:page.getByText('Equipo comercial',{exact:true})});
  await page.setViewportSize({width:390,height:1000});
