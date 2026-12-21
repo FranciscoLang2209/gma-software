@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import { HEADERS } from "../../imports/contracts.ts";
-import { ACCOUNT_COHORT_STATUS, ANNUAL_DIMENSIONS, MONTH_STATES, accountCoverage, displayedMetric, includesAdvisory, metricCoverage, metricStatus, reportQuarters, type AnnualReport } from "./contracts.ts";
+import { ACCOUNT_COHORT_STATUS, ANNUAL_DIMENSIONS, MONTH_STATES, accountCoverage, displayedMetric, includesAdvisory, metricCoverage, metricStatus, reportQuarters, roaPeriodLabel, type AnnualReport, type AnnualRoaExclusions } from "./contracts.ts";
 
 const xml = (value: string) => value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const column = (index: number): string => index < 26 ? String.fromCharCode(65 + index) : column(Math.floor(index / 26) - 1) + column(index % 26);
@@ -197,13 +197,33 @@ export function buildAnnualWorkbook(report: AnnualReport) {
   for (const m of report.monthly ?? []) info.push([m.period, m.aum_usd ?? "N/D", m.revenue_usd ?? "N/D", String(m.aum_accounts), String(m.missing_aum), String(m.missing_revenue)].map(textCell));
   info.push(["Publicaciones observadas", "Custodio UUID", "Fuente", "Estado"].map(textCell));
   for (const item of report.coverage) info.push([item.period, item.custodian_id, item.source, item.published ? "Publicada · completitud sin confirmar" : "Faltante"].map(textCell));
-  const styles = `<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="3"><numFmt numFmtId="164" formatCode="&quot;USD &quot;#,##0.00;[Red]-&quot;USD &quot;#,##0.00"/><numFmt numFmtId="165" formatCode="0.00%"/><numFmt numFmtId="166" formatCode="0.00 &quot;bps&quot;"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${["FF204C6B", "FFF1F5F9", "FFFEE2E2", "FFFEF3C7", "FFDCFCE7"].map(c => `<fill><patternFill patternType="solid"><fgColor rgb="${c}"/><bgColor indexed="64"/></patternFill></fill>`).join("")}</fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="10">${[[0,0,0],[0,1,2],[164,0,0],[165,0,0],[166,0,0],[0,0,0],[165,0,3],[165,0,4],[165,0,5],[165,0,6]].map(([num,font,fill], i) => i === wrapTextStyle ? '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' : `<xf numFmtId="${num}" fontId="${font}" fillId="${fill}" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/>`).join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
-  const sheets = Object.entries({
+  return packWorksheets({
     ...detailSheets(report),
     Rentabilidad: worksheet(rows, merges ? `<mergeCells count="${labels.length}">${merges}</mergeCells>` : "", 3),
     "Cobertura y método": worksheet(info),
     "Decimales exactos": worksheet(exact),
   });
+}
+
+export function buildRoaExclusionsWorkbook(report: AnnualRoaExclusions) {
+  const rows = report.rows.map(row => [
+    textCell(row.label), textCell(row.account_id), textCell(`Q${row.q} ${report.year}`),
+    { value: accountCoverage(row).roa.join("\n"), style: wrapTextStyle },
+  ]);
+  return packWorksheets({
+    "Cuentas excluidas del ROA": flatSheet(["Cuenta", "ID cuenta", "Trimestre", "Motivos de exclusión"], rows, undefined, [36, 38, 15, 60]),
+    "Período y filtros": worksheet([
+      ["Período", roaPeriodLabel(report)].map(textCell),
+      ["Revisión", report.revision].map(textCell),
+      ["Foto REF publicada", report.reference_snapshot ?? ""].map(textCell),
+      ["Filtros (identificadores y base)", JSON.stringify(report.filters)].map(textCell),
+    ], "", 0, 38, 2, [38, 85]),
+  });
+}
+
+function packWorksheets(content: Record<string, string>) {
+  const styles = `<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="3"><numFmt numFmtId="164" formatCode="&quot;USD &quot;#,##0.00;[Red]-&quot;USD &quot;#,##0.00"/><numFmt numFmtId="165" formatCode="0.00%"/><numFmt numFmtId="166" formatCode="0.00 &quot;bps&quot;"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${["FF204C6B", "FFF1F5F9", "FFFEE2E2", "FFFEF3C7", "FFDCFCE7"].map(c => `<fill><patternFill patternType="solid"><fgColor rgb="${c}"/><bgColor indexed="64"/></patternFill></fill>`).join("")}</fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="10">${[[0,0,0],[0,1,2],[164,0,0],[165,0,0],[166,0,0],[0,0,0],[165,0,3],[165,0,4],[165,0,5],[165,0,6]].map(([num,font,fill], i) => i === wrapTextStyle ? '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' : `<xf numFmtId="${num}" fontId="${font}" fillId="${fill}" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/>`).join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  const sheets = Object.entries(content);
   const parts: Record<string, string> = {
     "[Content_Types].xml": `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`,
     "_rels/.rels": '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',

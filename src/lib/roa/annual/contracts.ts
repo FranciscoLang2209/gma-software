@@ -5,6 +5,8 @@ import type { Search } from "../../queries/presentation.ts";
 export const ANNUAL_DIMENSIONS = { total: "Consolidado general", team: "Equipo", custodian: "Custodio", advisor: "FA", account: "Cuenta", client: "Cliente" } as const;
 export const ANNUAL_FILTERS = { equipo: "team", custodio: "custodian", comercial: "advisor", cuenta: "account", cliente: "client", servicio: "service" } as const;
 export const ANNUAL_REFERENCE_FILTERS = ["equipo", "comercial", "cliente"];
+export const ROA_EXCLUSIONS_VIEW = "exclusiones-roa";
+export const ROA_EXCLUSIONS_XLSX = "xlsx-exclusiones";
 export const FILTER_LABELS = { equipo: "Equipo comercial", custodio: "Custodio", comercial: "Financial Advisor (FA)", cuenta: "Cuenta", cliente: "Cliente", servicio: "Tipo de servicio" } as const;
 export const STATUS_LABELS = { calculable: "Calculable · provisional", incomplete: "Datos incompletos", zero_aum: "AUM igual a cero", negative_aum: "AUM negativo", no_data: "Sin datos", open_quarter: "Trimestre abierto" } as const;
 export type AnnualGroup = keyof typeof ANNUAL_DIMENSIONS;
@@ -110,9 +112,18 @@ export type AnnualReport = {
   account_diagnostics?: AnnualAccountDiagnostic[];
   account_detail?: AnnualAccountDetail | null;
 };
+export type AnnualRoaExclusions = Pick<AnnualReport, "revision" | "year" | "filters" | "reference_snapshot" |
+  "period_months" | "options" | "row_count" | "offset" | "limit"> & { rows: AnnualAccountDiagnostic[] };
+
+export function roaPeriodLabel(report: Pick<AnnualReport, "year" | "filters" | "period_months">) {
+  const quarter = report.filters.quarter;
+  if (quarter) return `Q${quarter} ${report.year}`;
+  return report.period_months ? `Q1–Q${report.period_months / 3} ${report.year}` : String(report.year);
+}
+
 export const DEFAULT_TOLERANCE_BPS = "5";
 export function parseAnnualParameters(params: URLSearchParams): AnnualParameters {
-  const allowed = ["anio", "periodo", "base", "foto_ref", "agrupar", "limite", "offset", "orden", "direccion", "revision", "tolerancia", "formato", ...Object.keys(ANNUAL_FILTERS), ...REFERENCE_PARAMETERS];
+  const allowed = ["anio", "periodo", "base", "foto_ref", "agrupar", "limite", "offset", "orden", "direccion", "revision", "tolerancia", "formato", "vista", ...Object.keys(ANNUAL_FILTERS), ...REFERENCE_PARAMETERS];
   for (const key of params.keys()) {
     if (!allowed.includes(key) || (!(Object.hasOwn(ANNUAL_FILTERS, key)) && params.getAll(key).length !== 1)) throw new Error("Filtro desconocido o repetido.");
   }
@@ -159,8 +170,11 @@ export function parseAnnualParameters(params: URLSearchParams): AnnualParameters
   if (revision !== null && !/^[a-f0-9]{32}$/.test(revision)) throw new Error("Revisión inválida.");
   const offset = integer("offset", 0, 1000000, 0);
   if (offset > 0 && !revision) throw new Error("La paginación requiere revisión.");
+  const view = params.get("vista");
   const format = params.get("formato");
-  if (format !== null && format !== "xlsx" && format !== "xlsx-completo") throw new Error("Formato no permitido.");
+  if (view !== null && view !== ROA_EXCLUSIONS_VIEW) throw new Error("Vista de Rentabilidad inválida.");
+  if (format !== null && (view === ROA_EXCLUSIONS_VIEW ? format !== ROA_EXCLUSIONS_XLSX : format !== "xlsx" && format !== "xlsx-completo"))
+    throw new Error("Formato no permitido para esta vista.");
   return { report_year: integer("anio", 1900, 9998), filters, group_by: group as AnnualGroup, page_size: integer("limite", 1, 250, 25), page_offset: offset, sort_by: effectiveSort, sort_direction: direction, expected_revision: revision, tolerance_bps: tolerance };
 }
 export function annualSearch(search: Search) {

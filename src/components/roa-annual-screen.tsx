@@ -2,9 +2,10 @@ import Link from "next/link";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AnnualRoaFilters } from "./roa-annual-filters";
 import { AnnualRoaCharts } from "./roa-annual-chart";
+import { AnnualRoaExclusionsScreen } from "./roa-annual-exclusions";
 import { MetricCard } from "./metric-card";
 import { EmptyState } from "./empty-state";
-import { ACCOUNT_COHORT_STATUS, ANNUAL_DIMENSIONS, ANNUAL_FILTERS, ANNUAL_REFERENCE_FILTERS, accountCoverage, annualHref, annualScreenSearch, displayedMetric, includesAdvisory, metricCoverage, metricStatus, parseAnnualParameters, reportQuarters, type AnnualAccountDiagnostic, type AnnualEntity, type AnnualMetric, type AnnualReport } from "@/lib/roa/annual/contracts";
+import { ACCOUNT_COHORT_STATUS, ANNUAL_DIMENSIONS, ANNUAL_FILTERS, ANNUAL_REFERENCE_FILTERS, ROA_EXCLUSIONS_VIEW, accountCoverage, annualHref, annualScreenSearch, displayedMetric, includesAdvisory, metricCoverage, metricStatus, parseAnnualParameters, reportQuarters, roaPeriodLabel, type AnnualAccountDiagnostic, type AnnualEntity, type AnnualMetric, type AnnualReport } from "@/lib/roa/annual/contracts";
 import { queryAnnualRoa } from "@/lib/roa/annual/server";
 import { roaFailure } from "@/lib/roa/server";
 import { dateLabel, exact, monthLabel, percent, usd, usdRounded, type Search } from "@/lib/queries/presentation";
@@ -78,6 +79,7 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
   try { parameters = parseAnnualParameters(params.has("anio") ? params : new URLSearchParams([...params, ["anio", "1900"]])); }
   catch (error) { return <><AnnualRoaFilters query={annualScreenSearch({}).toString()} /><section className="panel report-section" role="alert"><h2>Revisá los filtros</h2><p>{error instanceof Error ? error.message : "Filtros inválidos."}</p><Link href="/rentabilidad">Reiniciar consulta</Link></section></>; }
   if (!params.has("anio")) return <><AnnualRoaFilters key={params.toString()} query={params.toString()} /><EmptyState title="Elegí un año">El reporte muestra Q1, Q2, Q3 y Q4 simultáneamente sobre datos publicados.</EmptyState></>;
+  if (params.get("vista") === ROA_EXCLUSIONS_VIEW) return <AnnualRoaExclusionsScreen params={params} parameters={parameters} supabase={supabase} />;
   const result = await queryAnnualRoa(supabase, parameters).catch(() => ({ data: null, error: null }));
   const report = result.data;
   if (!report) {
@@ -91,8 +93,7 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
   const quarters = reportQuarters(report);
   const a = quarter ? report.total.quarters[quarter - 1] : report.total.annual;
   const shown = displayedMetric(a);
-  const period = quarter ? `Q${quarter} ${report.year}` : report.period_months
-    ? `Q1–Q${report.period_months / 3} ${report.year}` : String(report.year);
+  const period = roaPeriodLabel(report);
   const aumPeriod = quarter ? period : String(report.year);
   const observedAum = report.observed_aum_average_usd ?? shown.aum_average_usd;
   const serviceMetric = (entity: AnnualEntity) => quarter ? entity.quarters[quarter - 1] : entity.annual;
@@ -127,10 +128,13 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
           {admin && <Link href={`/calidad-datos?desde=${monthly[0]?.period.slice(0, 7) ?? report.year + "-01"}&hasta=${monthly.at(-1)?.period.slice(0, 7) ?? report.year + "-12"}`}>Revisar calidad de datos</Link>}
         </div>
       </section>
-      <div className="metric-grid annual-metrics">
+      <div className="metric-grid annual-metrics" id="indicadores-roa">
         <MetricCard title="AUM promedio observado" value={usdRounded(observedAum)} period={aumPeriod} note={monthly.length ? `${observedMonths} de ${monthly.length} meses con valores` : "Stocks mensuales consolidados"} primary />
         <MetricCard title="Revenue conocido" value={usdRounded(report.year_revenue_usd)} period={quarter ? period : String(report.year)} note="Payout broker en USD · cobertura observada" />
-        <MetricCard title={report.period_months === 12 ? "ROA anual" : "ROA anualizado"} value={percent(shown.roa_percent)} period={period} note={metricStatus(a)} />
+        <MetricCard title={report.period_months === 12 ? "ROA anual" : "ROA anualizado"} value={percent(shown.roa_percent)} period={period} note={<>
+          <span>{metricStatus(a)}</span>
+          <Link className="roa-exclusion-link" href={annualHref(params, { vista: ROA_EXCLUSIONS_VIEW, revision: report.revision })}>Ver cuentas fuera de la base</Link>
+        </>} />
         {includesAdvisory(report) && <><MetricCard title="Advisory Fee ponderado" value={percent(fee.fee_percent)} period={period} note={advisory.matched_fee ? `${advisory.matched_fee.accounts} cuentas · ROA comparable ${percent(advisory.matched_fee.roa_percent)}` : "Tasas publicadas para el período"} /><MetricCard title="Desvío Advisory" value={bps(fee.difference_bps)} period={period} note={advisory.matched_fee?.classification ?? fee.classification} /></>}
       </div>
       <AnnualRoaCharts report={report} />

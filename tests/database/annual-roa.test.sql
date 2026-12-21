@@ -206,6 +206,12 @@ set local role authenticated;
 select pg_temp.assert_true(public.annual_roa_report(2022)#>'{total,annual}' @> '{"status":"incomplete","roa_percent":null,"aum_average_usd":null}','Q3 completo sin Q1/Q2 no anualiza ignorando el hueco');
 select pg_temp.assert_true(public.annual_roa_report(2022)#>'{total,annual,matched_roa}'='null'::jsonb,'cohorte anual exige base en cada trimestre incluido');
 select pg_temp.assert_true(public.annual_roa_report(extract(year from current_date)::integer+1)#>'{total,quarters,0}' @> '{"status":"open_quarter","roa_percent":null,"color":"gray"}','trimestre abierto aunque se carguen tres meses por adelantado');
+select pg_temp.assert_true(public.annual_roa_report(extract(year from current_date)::integer+1,
+ filters=>'{"roa_exclusions":true}') @> '{"period_months":0,"row_count":0,"rows":[]}',
+ 'un trimestre futuro queda fuera del período efectivo de la tarjeta anual');
+select pg_temp.assert_true(public.annual_roa_report(extract(year from current_date)::integer+1,
+ filters=>'{"roa_exclusions":true,"quarter":1}')#>'{rows,0}' @> '{"q":1,"roa_status":"trimestre_abierto"}',
+ 'el detalle del trimestre seleccionado explica el bloqueo por fecha');
 -- Mismo contrato publicado para lector, sin fuentes/payloads privados.
 set local request.jwt.claim.sub='00000000-0000-0000-0000-000000000002';
 set local request.jwt.claims='{"session_id":"00000000-0000-0000-0000-000000000002"}';
@@ -248,6 +254,19 @@ select pg_temp.assert_true((:'partial_q'::jsonb#>>'{total,quarters,0,observed_au
  and :'partial_q'::jsonb->>'year_revenue_usd'='10250','ROA parcial alinea fuentes y preserva el Revenue de cuenta sin AUM en el total');
 select pg_temp.assert_true(:'partial_q'::jsonb#>>'{quality,unclassified_accounts}'='1'
  and jsonb_array_length(:'partial_q'::jsonb->'monthly')=3,'clasificación cuenta sólo hechos observados y trimestre acota series');
+select public.annual_roa_report(2020,filters=>'{"quarter":1,"roa_exclusions":true}',
+ expected_revision=>:'partial_q'::jsonb->>'revision') exclusions \gset
+select pg_temp.assert_true(:'exclusions'::jsonb @> '{"filters":{"quarter":1},"row_count":2}'
+ and not (:'exclusions'::jsonb->'filters' ? 'roa_exclusions')
+ and :'exclusions'::jsonb->'revision'=:'partial_q'::jsonb->'revision'
+ and (select count(*)=2 and bool_and(d->>'roa_status'='excluido' and d->>'account_id'<>'20000000-0000-0000-0000-000000000001')
+ from jsonb_array_elements(:'exclusions'::jsonb->'rows') d),
+ 'el detalle usa la revisión de la tarjeta y sólo incluye las dos exclusiones de su base');
+select pg_temp.assert_true(public.annual_roa_report(2020,filters=>'{"quarter":1,"roa_exclusions":true}',page_size=>1,
+ page_offset=>1,expected_revision=>:'exclusions'::jsonb->>'revision')->'rows'=jsonb_build_array(:'exclusions'::jsonb#>'{rows,1}'),
+ 'paginación aplica sobre la lista excluida antes de cortar por tamaño');
+select pg_temp.expect_error($q$select public.annual_roa_report(2020,filters=>'{"roa_exclusions":false}')$q$,'22023');
+select pg_temp.expect_error($q$select public.annual_roa_report(2020,filters=>'{"roa_exclusions":true,"account_detail":true}')$q$,'22023');
 select public.annual_roa_report(2020,filters=>'{"service":["Brokerage"]}') brokerage_q \gset
 select pg_temp.assert_true((:'brokerage_q'::jsonb#>>'{total,quarters,0,aum_average_usd}')::numeric=1000000
  and (:'brokerage_q'::jsonb#>>'{total,quarters,0,roa_percent}')::numeric=0.50

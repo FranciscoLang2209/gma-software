@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { AnnualParameters, AnnualReport } from "./contracts.ts";
+import type { AnnualParameters, AnnualReport, AnnualRoaExclusions } from "./contracts.ts";
 
 export async function queryAnnualRoa(supabase: SupabaseClient, parameters: AnnualParameters, detail?: "published" | "with-source") {
   const { data, error } = await (detail ? supabase.rpc("annual_roa_export", {
@@ -13,4 +13,12 @@ export async function queryAnnualRoa(supabase: SupabaseClient, parameters: Annua
     tolerance_bps: parameters.tolerance_bps,
   }) : supabase.rpc("annual_roa_report", parameters));
   return { data: data as AnnualReport | null, error };
+}
+
+export async function queryAnnualRoaExclusions(supabase: SupabaseClient, parameters: AnnualParameters) {
+  const { data, error } = await supabase.rpc("annual_roa_report", {
+    ...parameters,
+    filters: { ...parameters.filters, roa_exclusions: true },
+  });
+  return { data: data as AnnualRoaExclusions | null, error };
 }

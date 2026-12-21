@@ -195,6 +195,43 @@ export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false
  assert.equal(quarterTotal[4],q2.total.quarters[1].matched_roa.roa_percent);
  const quarterHTML=await (await request(quarterPath.replace('/api/rentabilidad/anual','/rentabilidad'))).text();
  assert.ok(quarterHTML.includes('ROA parcial')&&quarterHTML.includes('AUM disponible en 3 de 3 meses'));
+ const cardPath='/rentabilidad?anio=2026&periodo=1&agrupar=client&limite=1&equipo=sin_asignar&foto_ref='+snapshot
+  +'&custodio=10000000-0000-0000-0000-000000000001';
+ const cardHTML=await (await request(cardPath)).text();
+ const exclusionsPath=cardHTML.match(/href="([^"]+)"[^>]*>Ver cuentas fuera de la base</)?.[1].replaceAll('&amp;','&');
+ assert.ok(exclusionsPath,'enlace desde la tarjeta de ROA');
+ const drill=new URL(exclusionsPath,appOrigin);
+ assert.equal(drill.searchParams.get('periodo'),'1');
+ assert.equal(drill.searchParams.get('equipo'),'sin_asignar');
+ assert.equal(drill.searchParams.get('foto_ref'),snapshot);
+ assert.equal(drill.searchParams.get('agrupar'),'client');
+ const exclusionsApi=exclusionsPath.replace('/rentabilidad?','/api/rentabilidad/anual?');
+ const drillHTML=await (await request(exclusionsPath)).text();
+ assert.match(drillHTML,/Cuentas fuera de la base de ROA/);
+ assert.match(drillHTML,/Sin publicación del custodio/);
+ const exclusionsFile=drillHTML.match(/href="([^"]+)"[^>]*>Descargar exclusiones en Excel</)?.[1].replaceAll('&amp;','&');
+ assert.ok(exclusionsFile,'descarga desde la vista de exclusiones');
+ const first=(await (await request(exclusionsApi)).json());
+ assert.equal(first.revision,drill.searchParams.get('revision'));
+ assert.equal(first.rows.length,1);
+ assert.ok(first.row_count>1);
+ assert.deepEqual(first.filters.team,['sin_asignar']);
+ const next=await (await request(exclusionsApi+'&offset=1')).json();
+ const readerExclusions=await request(exclusionsFile), adminExclusions=await request(exclusionsFile,true);
+ assert.equal(readerExclusions.status,200);
+ assert.equal(adminExclusions.status,200);
+ assert.match(readerExclusions.headers.get('content-disposition'),/gma-roa-exclusiones-2026.xlsx/);
+ const readerExclusionsBook=Buffer.from(await readerExclusions.arrayBuffer());
+ const adminExclusionsBook=Buffer.from(await adminExclusions.arrayBuffer());
+ const exclusionRows=await readSheet(readerExclusionsBook,'Cuentas excluidas del ROA');
+ assert.equal(exclusionRows.length,first.row_count+1);
+ assert.deepEqual(exclusionRows.slice(1,3).map(r=>r[1]),[first.rows[0].account_id,next.rows[0].account_id]);
+ assert.ok(exclusionRows.slice(1).every(r=>r[2]==='Q1 2026' && r[3]));
+ assert.deepEqual(await readSheet(adminExclusionsBook,'Cuentas excluidas del ROA'),exclusionRows);
+ assert.doesNotMatch(strFromU8(unzipSync(adminExclusionsBook)['xl/workbook.xml']),/Movimientos|Columnas de origen/);
+ assert.equal((await readSheet(readerExclusionsBook,'Período y filtros')).find(r=>r[0]==='Revisión')[1],first.revision);
+ assert.equal((await fetch(appOrigin+exclusionsFile)).status,401);
+ assert.equal((await request(exclusionsFile.replace(/revision=[a-f\d]+/,'revision='+'a'.repeat(32)))).status,409);
  if (!keepReference) {
   sql(previousSnapshot
    ? `update app_private.reference_snapshot_head set snapshot_id='${previousSnapshot}' where snapshot_id='${snapshot}'`
