@@ -12,7 +12,7 @@ export const STATUS_LABELS = { calculable: "Calculable · provisional", incomple
 export type AnnualGroup = keyof typeof ANNUAL_DIMENSIONS;
 export type AnnualCohort = {
   accounts: number; excluded_accounts: number; account_months: number; excluded_account_months: number;
-  aum_average_usd: string; revenue_usd: string; roa_percent: string;
+  aum_average_usd: string; revenue_usd: string; roa_percent: string; revenue_gap_months?: number;
   observed_aum_coverage_percent: string | null;
   fee_percent: string | null; difference_bps: string | null;
   color: AnnualMetric["color"]; classification: string;
@@ -93,14 +93,14 @@ export type AnnualAccountDetail = {
   diagnostics?: AnnualAccountDiagnostic[];
 };
 export type AnnualParameters = {
-  report_year: number; filters: { basis: "historica" | "referencia"; reference_snapshot?: string; reference?: ReferenceFilters; quarter?: number } & Partial<Record<typeof ANNUAL_FILTERS[keyof typeof ANNUAL_FILTERS], string[]>>;
+  report_year: number; filters: { basis: "historica" | "referencia"; reference_snapshot?: string; reference?: ReferenceFilters; quarter?: number; brokerage_target?: string; matrix_client?: string; matrix_red?: true } & Partial<Record<typeof ANNUAL_FILTERS[keyof typeof ANNUAL_FILTERS], string[]>>;
   group_by: AnnualGroup; page_size: number; page_offset: number; sort_by: string; sort_direction: "asc" | "desc";
   expected_revision: string | null; tolerance_bps: string;
 };
 export type AnnualReport = {
-  revision: string; formula_version: "annual_roa_v1" | "annual_roa_v2"; year: number; filters: AnnualParameters["filters"];
+  revision: string; formula_version: "annual_roa_v1" | "annual_roa_v2" | "annual_roa_v3"; year: number; filters: AnnualParameters["filters"];
   basis: "historica" | "referencia"; reference_snapshot: string | null; group_by: AnnualGroup; tolerance_bps: string;
-  period_months: number; total: AnnualEntity; year_revenue_usd: string | null;
+  period_months: number; total: AnnualEntity; year_revenue_usd: string | null; brokerage_target?: string;
   options: Partial<Record<typeof ANNUAL_FILTERS[keyof typeof ANNUAL_FILTERS], { id: string; label: string }[]>>;
   rows: AnnualEntity[]; row_count: number; offset: number; limit: number; sort_by: string; sort_direction: "asc" | "desc";
   quality: { state: "no_published_data" | "no_filter_matches" | "observed"; unclassified_accounts: number; expected_coverage: string; rate_basis: string; dimension_basis: string };
@@ -111,6 +111,7 @@ export type AnnualReport = {
   observed_aum_average_usd?: string | null;
   account_diagnostics?: AnnualAccountDiagnostic[];
   account_detail?: AnnualAccountDetail | null;
+  comparison_entity?: AnnualEntity | null;
 };
 export type AnnualRoaExclusions = Pick<AnnualReport, "revision" | "year" | "filters" | "reference_snapshot" |
   "period_months" | "options" | "row_count" | "offset" | "limit"> & { rows: AnnualAccountDiagnostic[] };
@@ -122,10 +123,39 @@ export function roaPeriodLabel(report: Pick<AnnualReport, "year" | "filters" | "
 }
 
 export const DEFAULT_TOLERANCE_BPS = "5";
+export const DEFAULT_BROKERAGE_TARGET = "0.65";
+export function comparisonYears(params: URLSearchParams, primary: number) {
+  const values = params.getAll("comparar");
+  const years = values.map(Number);
+  if (values.length > 2 || values.some(value => !/^\d{4}$/.test(value)) ||
+      years.some(year => year < 1900 || year > 9998 || year === primary) || new Set(years).size !== years.length)
+    throw new Error("Elegí hasta dos años adicionales distintos, entre 1900 y 9998.");
+  return years;
+}
+
+export function comparisonYearParameters(parameters: AnnualParameters, year: number, snapshot?: string | null): AnnualParameters {
+  const filters = { ...parameters.filters };
+  delete filters.matrix_red;
+  return {
+    ...parameters, report_year: year, group_by: filters.matrix_client ? "client" : "total",
+    page_size: 1, page_offset: 0, expected_revision: null, sort_by: "label", sort_direction: "asc",
+    filters: { ...filters, ...(snapshot ? { reference_snapshot: snapshot } : {}) },
+  };
+}
+
+export function mergeAnnualOptions(reports: AnnualReport[]): AnnualReport["options"] {
+  const options: AnnualReport["options"] = {};
+  for (const dimension of Object.values(ANNUAL_FILTERS)) {
+    const byId = new Map(reports.flatMap(report => (report.options[dimension] ?? []).map(item => [item.id, item] as const)));
+    options[dimension] = [...byId.values()].sort((a, b) => a.label.localeCompare(b.label, "es") || a.id.localeCompare(b.id));
+  }
+  return options;
+}
+
 export function parseAnnualParameters(params: URLSearchParams): AnnualParameters {
-  const allowed = ["anio", "periodo", "base", "foto_ref", "agrupar", "limite", "offset", "orden", "direccion", "revision", "tolerancia", "formato", "vista", ...Object.keys(ANNUAL_FILTERS), ...REFERENCE_PARAMETERS];
+  const allowed = ["anio", "comparar", "periodo", "base", "foto_ref", "agrupar", "limite", "offset", "orden", "direccion", "revision", "tolerancia", "objetivo", "cliente_matriz", "fuera_objetivo", "formato", "vista", ...Object.keys(ANNUAL_FILTERS), ...REFERENCE_PARAMETERS];
   for (const key of params.keys()) {
-    if (!allowed.includes(key) || (!(Object.hasOwn(ANNUAL_FILTERS, key)) && params.getAll(key).length !== 1)) throw new Error("Filtro desconocido o repetido.");
+    if (!allowed.includes(key) || (key !== "comparar" && !Object.hasOwn(ANNUAL_FILTERS, key) && params.getAll(key).length !== 1)) throw new Error("Filtro desconocido o repetido.");
   }
   const integer = (key: string, min: number, max: number, fallback?: number) => {
     const v = params.get(key);
@@ -154,11 +184,28 @@ export function parseAnnualParameters(params: URLSearchParams): AnnualParameters
     if (!UUID.test(snapshot)) throw new Error("Foto REF inválida.");
     filters.reference_snapshot = snapshot;
   }
-  if (basis === "referencia" && (filters.team || filters.advisor || filters.client) && !snapshot) throw new Error("La selección requiere la foto REF publicada. Reiniciá los filtros.");
+  const matrixClient = params.get("cliente_matriz");
+  if (matrixClient !== null) {
+    if (matrixClient !== "sin_asignar" && !(basis === "referencia" ? /^[1-9][0-9]{0,8}$/.test(matrixClient) : UUID.test(matrixClient)))
+      throw new Error("Cliente de la matriz inválido.");
+    filters.matrix_client = matrixClient.toLowerCase();
+  }
+  if (basis === "referencia" && (filters.team || filters.advisor || filters.client || filters.matrix_client) && !snapshot) throw new Error("La selección requiere la foto REF publicada. Reiniciá los filtros.");
   const references = parseReferenceFilters(params);
   if (references) filters.reference = references;
   const group = params.get("agrupar") ?? "total";
   if (!(Object.hasOwn(ANNUAL_DIMENSIONS, group))) throw new Error("Agrupación inválida.");
+  if (matrixClient !== null && group !== "client") throw new Error("Agrupá por cliente para usar el filtro de la matriz.");
+  if (params.has("fuera_objetivo")) {
+    if (params.get("fuera_objetivo") !== "1" || group === "total") throw new Error("Elegí una agrupación para filtrar por objetivo.");
+    filters.matrix_red = true;
+  }
+  const target = params.get("objetivo");
+  if (target !== null) {
+    if (!/^(?:0|[1-9][0-9]?|100)(?:\.\d{1,2})?$/.test(target) || Number(target) > 100)
+      throw new Error("Objetivo Brokerage entre 0 y 100 %, hasta dos decimales.");
+    filters.brokerage_target = target;
+  }
   const sort = params.get("orden") ?? "label";
   if (sort !== "label" && !/^(aum|revenue|roa|fee|difference)_q[1-4]$/.test(sort)) throw new Error("Orden inválido.");
   const effectiveSort = sort !== "label" && filters.quarter ? sort.replace(/[1-4]$/, String(filters.quarter)) : sort;
@@ -175,7 +222,9 @@ export function parseAnnualParameters(params: URLSearchParams): AnnualParameters
   if (view !== null && view !== ROA_EXCLUSIONS_VIEW) throw new Error("Vista de Rentabilidad inválida.");
   if (format !== null && (view === ROA_EXCLUSIONS_VIEW ? format !== ROA_EXCLUSIONS_XLSX : format !== "xlsx" && format !== "xlsx-completo"))
     throw new Error("Formato no permitido para esta vista.");
-  return { report_year: integer("anio", 1900, 9998), filters, group_by: group as AnnualGroup, page_size: integer("limite", 1, 250, 25), page_offset: offset, sort_by: effectiveSort, sort_direction: direction, expected_revision: revision, tolerance_bps: tolerance };
+  const year = integer("anio", 1900, 9998);
+  comparisonYears(params, year);
+  return { report_year: year, filters, group_by: group as AnnualGroup, page_size: integer("limite", 1, 250, 25), page_offset: offset, sort_by: effectiveSort, sort_direction: direction, expected_revision: revision, tolerance_bps: tolerance };
 }
 export function annualSearch(search: Search) {
   const params = new URLSearchParams();
@@ -185,12 +234,12 @@ export function annualSearch(search: Search) {
 export function annualScreenSearch(search: Search) {
   const params = annualSearch(search);
   const bases = params.getAll("base");
-  const hasReferenceSelection = ANNUAL_REFERENCE_FILTERS.some(key => params.has(key));
+  const hasReferenceSelection = [...ANNUAL_REFERENCE_FILTERS, "cliente_matriz"].some(key => params.has(key));
   const historicalLink = bases.length === 1 && bases[0] === "historica"
     || !bases.length && !params.has("foto_ref") && (hasReferenceSelection || params.has("revision"));
   if (historicalLink) {
     // Historical entity IDs and revisions cannot be reused with REF.
-    for (const key of [...ANNUAL_REFERENCE_FILTERS, "foto_ref", "offset", "revision"]) params.delete(key);
+    for (const key of [...ANNUAL_REFERENCE_FILTERS, "cliente_matriz", "foto_ref", "offset", "revision"]) params.delete(key);
   } else if (!hasReferenceSelection && !params.has("revision")) {
     const snapshots = params.getAll("foto_ref");
     if (snapshots.length === 1 && UUID.test(snapshots[0])) params.delete("foto_ref");
@@ -210,20 +259,23 @@ export function annualHref(params: URLSearchParams, changes: Record<string, stri
 export function metricCoverage(m: AnnualMetric) {
   const observed = m.aum_months === undefined ? "" : ` AUM con valores en ${m.aum_months} de ${m.months} meses; Revenue en ${m.revenue_months}.`;
   const matched = m.matched_roa ? ` Base ROA: ${m.matched_roa.accounts} cuentas, ${m.matched_roa.account_months} cuenta-meses y ${m.matched_roa.excluded_account_months} cuenta-meses fuera de la base.` : "";
-  return `${metricStatus(m)}. ${m.accounts} cuentas.${observed}${matched} Sin filas AUM/Revenue: ${m.missing_aum}/${m.missing_revenue} cuenta-meses; con importes ausentes: ${m.null_aum}/${m.null_revenue}. Tasas ausentes/obsoletas: ${m.missing_rate}/${m.obsolete_rate} cuenta-meses. Sin equipo/FA/cliente: ${m.unassigned_team}/${m.unassigned_advisor}/${m.unassigned_client} cuenta-meses.`;
+  const gaps = m.matched_roa?.revenue_gap_months;
+  return `${metricStatus(m)}. ${m.accounts} cuentas.${observed}${matched}${gaps ? ` ${gaps} cuenta-meses de la base tienen publicación de Revenue sin movimientos para la cuenta.` : ""} Sin filas AUM/Revenue: ${m.missing_aum}/${m.missing_revenue} cuenta-meses; con importes ausentes: ${m.null_aum}/${m.null_revenue}. Tasas ausentes/obsoletas: ${m.missing_rate}/${m.obsolete_rate} cuenta-meses. Sin equipo/FA/cliente: ${m.unassigned_team}/${m.unassigned_advisor}/${m.unassigned_client} cuenta-meses.`;
 }
 
 export const metricStatus = (m: AnnualMetric) => m.roa_percent === null && m.matched_roa ? "ROA parcial" : STATUS_LABELS[m.status];
 
 export function displayedMetric(m: AnnualMetric) {
+  const classification = m.difference_bps != null ? m : m.matched_fee?.difference_bps != null
+    ? m.matched_fee : m.roa_percent !== null ? m : m.matched_roa ?? m;
   return {
     aum_average_usd: m.aum_average_usd ?? m.observed_aum_average_usd ?? null,
     revenue_usd: m.revenue_usd,
     roa_percent: m.roa_percent ?? m.matched_roa?.roa_percent ?? null,
     fee_percent: m.matched_fee?.fee_percent ?? m.fee_percent,
     difference_bps: m.difference_bps ?? m.matched_fee?.difference_bps ?? null,
-    color: m.roa_percent !== null ? m.color : m.matched_roa?.color ?? m.color,
-    classification: m.roa_percent !== null ? m.classification : m.matched_roa?.classification ?? m.classification,
+    color: classification.color,
+    classification: classification.classification,
   };
 }
 

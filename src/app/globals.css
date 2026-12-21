@@ -944,9 +944,10 @@ h1 { font-size: clamp(26px, 2.4vw, 32px); letter-spacing: -1.1px; font-weight: 6
 .status-warning { color: #805712; background: #fff7e6; border-color: #ecdcb4; }
 .status-negative { color: #92313a; background: #fcf0f2; border-color: #edcbd1; }
 .status-positive { color: #21634f; background: #edf7f2; border-color: #c6e0d5; }
-.import-history-list { list-style: none; padding: 0; margin: 18px 0 0; }
+.import-history-list { list-style: none; padding: 0; margin: 18px 0 0; max-height: 20rem; overflow-y: auto; }
 .import-history-list li { border-bottom: 1px solid #edf0f4; }
 .import-history-list .import-history { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; width: 100%; padding: 15px 0; text-decoration: none; font-size: 12px; }
+.import-history-list strong { overflow-wrap: anywhere; }
 .import-history:hover { color: var(--gma-navy); }
 .resolution-row { box-shadow: none; border-left: 3px solid #c8d7e5; background: #fbfcfe; }
 .resolution-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
@@ -1202,6 +1203,9 @@ footer { color: var(--gma-muted); }
 .annual-comparison-list { max-height: 140px; overflow: auto; font-size: 11px; }
 .annual-matrix-heading { flex-wrap: wrap; margin-bottom: 14px; }
 .annual-matrix-heading small { display: block; margin-top: 4px; color: var(--gma-muted); }
+.annual-matrix-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 20px; }
+.annual-matrix-controls .annual-multiselect { min-width: 140px; }
+.annual-target-filter { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; font-size: 13px; }
 .annual-grouping { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
 .annual-grouping .ui-select-trigger { width: 180px; max-width: 100%; }
 .annual-matrix { max-height: 670px; overflow: auto; border: 1px solid var(--gma-border); border-radius: 8px; }

@@ -109,10 +109,12 @@ try {
       assert.ok(limit === null || /^\d{1,5}$/.test(limit));
       try {
         const where = `( :'id'='' or t.id::text=:'id')${view === "admin_import_rows" ? " and (:'batch'='' or t.batch_id::text=:'batch')" : ""}`
-          + (view === "admin_import_batches" ? " and (:'upload'='' or t.upload_id::text=:'upload')" : "")
+          + (view === "admin_import_batches" ? upload === "is.null" ? " and t.upload_id is null" : " and (:'upload'='' or t.upload_id::text=:'upload')" : "")
           + (view === "admin_account_identifiers" ? " and t.resolution_status='resolved'" : "")
           + (statuses ? " and t.status in(select jsonb_array_elements_text(:'statuses'::jsonb))" : "");
-        const order = view === "admin_import_batches" && url.searchParams.get("order") ? " order by t.period,t.custodian_id,t.id" : "";
+        const orderBy = url.searchParams.get("order");
+        const order = orderBy?.startsWith("created_at.desc") && ["admin_import_batches", "admin_import_uploads"].includes(view)
+          ? " order by t.created_at desc,t.id" : view === "admin_import_batches" && orderBy ? " order by t.period,t.custodian_id,t.id" : "";
         const result = JSON.parse(sql(asRole(actor, `select coalesce(jsonb_agg(to_jsonb(t)),'[]') from (select * from public.${view} t where ${where}${order}${limit ? ` limit ${limit}` : ""})t`), ["-v", `id=${id}`, "-v", `batch=${batch}`, "-v", `upload=${upload}`, "-v", `statuses=${JSON.stringify(statuses)}`]).trim());
         return res.end(JSON.stringify(req.headers.accept?.includes("vnd.pgrst.object") ? result[0] : result));
       } catch { res.writeHead(403); return res.end('{"code":"42501"}'); }

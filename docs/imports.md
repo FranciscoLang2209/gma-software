@@ -50,6 +50,18 @@ Solo administradores habilitados y con sesión vigente. Se usa su JWT para Stora
 
 ## Uso
 
+**Retomar una carga después de refrescar.** La pestaña Mensual muestra arriba
+los últimos 50 archivos mensuales con nombre y estado. La pestaña Histórica
+muestra los últimos 50 originales históricos, una entrada por archivo. Abrí
+**Original registrado** para validar y preparar. Luego se requiere resolver,
+conciliar y confirmar la publicación para actualizar los tableros.
+
+El REF adjunto a AUM histórico acredita pares de identificadores y custodio.
+Cuando se incorpora una cuenta nueva, se revisa su correspondencia y se
+publican sus datos financieros por el flujo habitual. La foto REF que asigna
+etiquetas de cliente, FA y equipo en Rentabilidad tiene su propio proceso
+versionado de publicación por operador.
+
 1. En Importaciones elegir fuente, mes, un custodio registrado, convención de importes de texto y delimitador CSV. El alcance es **fuente + mes de referencia + custodio declarado**. No es autorización de reemplazo. En FA, mes y custodio son contexto declarado: no acreditan historia ni asignación. La falta de custodios se muestra; se registran por el operador según los permisos existentes, sin inferir nombres del archivo.
 2. Cargar un original `.xlsx` sin macros o CSV UTF-8. Se registra metadato, actor y SHA-256 de bytes; se guarda el original privado sin sobrescribir objetos. Si falla Storage, reintentar el mismo formulario sin cambiar sus datos: conserva la clave de solicitud. Tras recargar la página puede crearse otra preparación, sin borrar la incompleta.
 3. Elegir una hoja de las devueltas por el servidor y revisar la convención numérica. Iniciar validación. La hoja y convención quedan fijadas al primer lote persistido; para cambiarlas, crear otra preparación. El delimitador queda fijado al cargar.

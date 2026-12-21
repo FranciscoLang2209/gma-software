@@ -1,5 +1,5 @@
 "use client";
-import { exact } from "@/lib/queries/presentation";
+import { dateLabel, exact } from "@/lib/queries/presentation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Button, Table } from "@radix-ui/themes";
@@ -21,11 +21,10 @@ async function api(url: string, init?: RequestInit) {
   if (!response.ok) throw new Error(data.error ?? "No se pudo completar la operación.");
   return data;
 }
-export function HistoricalImport({ custodians, initialId = "" }: { custodians: { id: string; code: string; name: string }[]; initialId?: string }) {
+export function HistoricalImport({ custodians, initialId = "", recent }: { custodians: { id: string; code: string; name: string }[]; initialId?: string; recent: { id: string; file_name: string; status: string; created_at: string }[] | null }) {
   const [source, setSource] = useState<"aum" | "revenue">("aum");
   const [multiple, setMultiple] = useState(true);
   const [detail, setDetail] = useState<Detail | null>(null);
-  const [recent, setRecent] = useState<{ id: string; file_name: string; status: string }[]>([]);
   const [openId, setOpenId] = useState(initialId);
   const [busy, setBusy] = useState(false), [processing, setProcessing] = useState(false);
   const [error, setError] = useState("");
@@ -155,6 +154,15 @@ export function HistoricalImport({ custodians, initialId = "" }: { custodians: {
   const canReview = !!detail?.children.length && detail.children.every((c) => c.status === "ready" && !c.comparison.pending) && !blocked;
   return <section className="panel import-panel">
     <h2>Importación histórica de AUM y Revenue</h2>
+    <h3>Archivos históricos recientes</h3>
+    {recent === null ? <p role="status">El historial no está disponible. Podés abrir una carga por UUID.</p> : <>
+      <ul className="import-history-list">{recent.map(item => <li key={item.id}>
+        <button type="button" className="import-history" disabled={busy} onClick={() => void run(async () => { await load(item.id); })}>
+          <strong>{item.file_name}</strong> {dateLabel(item.created_at)} · {states[detail?.upload.id === item.id ? detail.upload.status : item.status] ?? item.status}
+        </button>
+      </li>)}</ul>
+      {!recent.length && <p>Sin archivos históricos registrados.</p>}
+    </>}
     <p>Archivo → Análisis → Períodos detectados → Validación → Correspondencias → Comparación → Publicación → Resultado.</p>
     <p>Cargá el archivo completo con todos sus custodios y meses. Para AUM adjuntá también REF: se verifica el par de números de cuenta y se toma su Broker. Revenue usa CUSTODIO de cada fila. No se crean asignaciones comerciales ni se rellenan meses ausentes.</p>
     <p>Hasta 2 MiB por archivo, 25.000 filas de hoja (incluye encabezados), 32 MiB descomprimidos y 1.024 alcances mes/custodio. Máximo 5.000 filas por alcance. Cada archivo financiero se revisa y publica como una unidad.</p>
@@ -190,9 +198,8 @@ export function HistoricalImport({ custodians, initialId = "" }: { custodians: {
       <Button disabled={busy || !custodians.length}>Analizar y guardar original</Button>
     </form>
     <form className="import-form" onSubmit={(e) => { e.preventDefault(); void run(async () => { await load(openId); }); }}>
-      <label>Retomar carga por UUID<input value={openId} onChange={(e) => setOpenId(e.target.value)} list="historical-uploads" required disabled={busy} /><datalist id="historical-uploads">{recent.map((u) => <option key={u.id} value={u.id}>{u.file_name} · {states[u.status] ?? u.status}</option>)}</datalist></label>
+      <label>Retomar carga por UUID<input value={openId} onChange={(e) => setOpenId(e.target.value)} required disabled={busy} /></label>
       <Button disabled={busy || !openId}>Abrir carga</Button>
-      <Button type="button" variant="soft" disabled={busy} onClick={() => void run(async () => { setRecent((await api("/api/importaciones/historicas")).uploads); })}>Consultar cargas recientes</Button>
     </form>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {detail && manifest && <>

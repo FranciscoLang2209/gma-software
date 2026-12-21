@@ -4,25 +4,25 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@radix-ui/themes";
 import { Select } from "./ui/select";
-import { ANNUAL_DIMENSIONS, ANNUAL_FILTERS, ANNUAL_REFERENCE_FILTERS, DEFAULT_TOLERANCE_BPS, FILTER_LABELS, annualHref, type AnnualGroup, type AnnualReport } from "@/lib/roa/annual/contracts";
+import { ANNUAL_DIMENSIONS, ANNUAL_FILTERS, ANNUAL_REFERENCE_FILTERS, DEFAULT_BROKERAGE_TARGET, DEFAULT_TOLERANCE_BPS, FILTER_LABELS, annualHref, mergeAnnualOptions, type AnnualReport } from "@/lib/roa/annual/contracts";
 import { textSearchKey } from "@/lib/data/normalization";
 
-function MultiChoice({ name, options, selected, emptyLabel, onChange }: { name: keyof typeof ANNUAL_FILTERS; options: { id: string; label: string }[]; selected: string[]; emptyLabel?: string; onChange: (value: string[]) => void }) {
+function MultiChoice({ name, options, selected, emptyLabel, onChange, disabled }: { name: keyof typeof ANNUAL_FILTERS; options: { id: string; label: string }[]; selected: string[]; emptyLabel?: string; onChange: (value: string[]) => void; disabled?: boolean }) {
   const [search, setSearch] = useState("");
   const id = useId();
   const all = [...options, ...selected.filter(s => !options.some(o => o.id === s)).map(s => ({ id: s, label: `Selección sin coincidencias · ${s}` }))];
   const matches = all.filter(o => selected.includes(o.id) || textSearchKey(o.label).includes(textSearchKey(search)));
   return <div className="annual-filter"><label id={id}>{FILTER_LABELS[name]}</label><details className="annual-multiselect"><summary aria-labelledby={id}>{selected.length ? `${selected.length} seleccionados` : "Todos"}</summary><div className="annual-choices">
     <input aria-label={`Buscar ${FILTER_LABELS[name]}`} type="search" placeholder="Buscar opciones…" value={search} onChange={e => setSearch(e.target.value)} />
-    <button type="button" className="text-action" onClick={() => onChange([])}>Seleccionar todos · limpiar selección</button>
-    <div className="annual-choice-list">{matches.map(o => <label key={o.id}><input type="checkbox" name={name} value={o.id} checked={selected.includes(o.id)} onChange={e => onChange(e.target.checked ? [...selected, o.id] : selected.filter(s => s !== o.id))} />{o.label}</label>)}</div>
+    <button type="button" className="text-action" disabled={disabled} onClick={() => onChange([])}>Seleccionar todos · limpiar selección</button>
+    <div className="annual-choice-list">{matches.map(o => <label key={o.id}><input type="checkbox" name={name} value={o.id} checked={selected.includes(o.id)} disabled={disabled} onChange={e => onChange(e.target.checked ? [...selected, o.id] : selected.filter(s => s !== o.id))} />{o.label}</label>)}</div>
     {!matches.length && <small>{search ? "Sin resultados para esta búsqueda." : emptyLabel ?? "Sin opciones compatibles con los filtros."}</small>}
     {name === "equipo" && options.length === 1 && options[0].id === "sin_asignar" && <small>{emptyLabel}</small>}
   </div></details></div>;
 }
 
 function pinReferenceSelection(params: URLSearchParams, snapshot: string | null) {
-  const hasReferenceSelection = ANNUAL_REFERENCE_FILTERS.some(key => params.has(key));
+  const hasReferenceSelection = [...ANNUAL_REFERENCE_FILTERS, "cliente_matriz"].some(key => params.has(key));
   if (hasReferenceSelection && snapshot && !params.has("foto_ref")) params.set("foto_ref", snapshot);
   if (!hasReferenceSelection) params.delete("foto_ref");
 }
@@ -30,6 +30,7 @@ function pinReferenceSelection(params: URLSearchParams, snapshot: string | null)
 export function AnnualRoaFilters({ query, report }: { query: string; report?: AnnualReport }) {
   const router = useRouter();
   const [params, setParams] = useState(() => new URLSearchParams(query));
+  const [years, setYears] = useState(() => [params.getAll("comparar")[0] ?? "", params.getAll("comparar")[1] ?? ""]);
   const [options, setOptions] = useState(report?.options ?? {});
   const [snapshot, setSnapshot] = useState(report?.reference_snapshot ?? null);
   const [message, setMessage] = useState("");
@@ -45,10 +46,18 @@ export function AnnualRoaFilters({ query, report }: { query: string; report?: An
       setMessage("Actualizando opciones compatibles…");
       p.delete("offset"); p.delete("revision"); p.delete("formato");
       try {
-        const result = await fetch(`/api/rentabilidad/anual?${p}`, { signal: controller.signal });
-        const data = await result.json();
-        if (!result.ok) throw new Error(data.error ?? "No se pudieron consultar las opciones.");
-        setOptions(data.options); setSnapshot(data.reference_snapshot); setMessage("");
+        const annualQueries = [p.get("anio")!, ...p.getAll("comparar").filter(year => /^\d{4}$/.test(year) && year !== p.get("anio"))];
+        const [main, ...others] = await Promise.all([...new Set(annualQueries)].map(async year => {
+          const request = new URLSearchParams(p);
+          request.set("anio", year);
+          request.delete("comparar");
+          const result = await fetch(`/api/rentabilidad/anual?${request}`, { signal: controller.signal });
+          const data = await result.json();
+          if (!result.ok) throw new Error(data.error ?? "No se pudieron consultar las opciones.");
+          return data as AnnualReport;
+        }));
+        setOptions(mergeAnnualOptions([main, ...others.filter(other => other.reference_snapshot === main.reference_snapshot)]));
+        setSnapshot(main.reference_snapshot); setMessage("");
       } catch (error) { if (!controller.signal.aborted) { setOptions({}); setMessage(error instanceof Error ? error.message : "Opciones no disponibles."); } }
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
@@ -56,6 +65,7 @@ export function AnnualRoaFilters({ query, report }: { query: string; report?: An
   const update = (key: string, value: string | string[]) => {
     const next = new URLSearchParams(params); next.delete(key);
     for (const entry of Array.isArray(value) ? value : [value]) if (entry) next.append(key, entry);
+    if (key === "cliente") next.delete("cliente_matriz");
     next.delete("offset"); next.delete("revision"); next.delete("formato");
     if (key === "anio" && !/^\d{4}$/.test(next.get("anio") ?? "")) setOptions({});
     pinReferenceSelection(next, snapshot);
@@ -75,6 +85,18 @@ export function AnnualRoaFilters({ query, report }: { query: string; report?: An
   }}>
     <label>Año<input name="anio" type="number" required min={1900} max={9998} value={params.get("anio") ?? ""} onChange={e => update("anio", e.target.value)} placeholder="Seleccionar año" /></label>
     <label>Trimestre<Select aria-label="Trimestre" name="periodo" value={params.get("periodo") ?? ""} onChange={e => update("periodo", e.target.value)}><option value="">Todos</option>{[1, 2, 3, 4].map(q => <option key={q} value={q}>Q{q}</option>)}</Select></label>
+    <details className="annual-advanced" open={params.has("comparar") || undefined}>
+      <summary>Comparar años{params.has("comparar") ? ` · ${params.getAll("comparar").join(", ")}` : ""}</summary>
+      <div className="annual-advanced-fields">{years.map((year, index) => <label key={index}>
+        {index === 0 ? "Año de comparación" : "Otro año (opcional)"}
+        <input name="comparar" type="number" min={1900} max={9998} value={year} onChange={event => {
+          const next = years.map((current, i) => i === index ? event.target.value : current);
+          setYears(next);
+          update("comparar", next);
+        }} />
+      </label>)}</div>
+      <small>Los años comparten trimestre y filtros generales.</small>
+    </details>
     {filter("equipo")}
     {filter("custodio")}
     {filter("servicio")}
@@ -88,6 +110,7 @@ export function AnnualRoaFilters({ query, report }: { query: string; report?: An
           <label>Tolerancia Advisory · bps<input name="tolerancia" type="number" min="0" max="100" step="0.01" value={params.get("tolerancia") ?? DEFAULT_TOLERANCE_BPS} onChange={e => update("tolerancia", e.target.value)} /></label>
           <small>5 bps provisional, pendiente de validación.</small>
         </div>
+        <label>Objetivo Brokerage · %<input name="objetivo" type="number" min="0" max="100" step="0.01" value={params.get("objetivo") ?? DEFAULT_BROKERAGE_TARGET} onChange={e => update("objetivo", e.target.value)} /></label>
       </div>
       <small>Las selecciones de un mismo filtro se combinan con O, y entre filtros con Y. Equipo, FA y cliente usan la foto REF de la consulta.</small>
     </details>
@@ -107,16 +130,31 @@ export function AnnualRoaFilters({ query, report }: { query: string; report?: An
   </section>;
 }
 
-export function AnnualRoaGrouping({ query, group }: { query: string; group: AnnualGroup }) {
+export function AnnualRoaGrouping({ query, report }: { query: string; report: AnnualReport }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  return <label className="annual-grouping">
+  const params = new URLSearchParams(query);
+  const group = report.group_by;
+  const clients = report.reference_snapshot
+    ? (report.options.client ?? []).filter(client => !report.filters.client || report.filters.client.includes(client.id))
+    : [];
+  const navigate = (changes: Record<string, string | null>) => {
+    const href = annualHref(params, changes);
+    startTransition(() => router.push(href + "#matriz"));
+  };
+  return <div className="annual-matrix-controls" aria-busy={pending}><label className="annual-grouping">
     Agrupar por
     <Select aria-label="Agrupar por" value={group} disabled={pending} onChange={event => {
-      const href = annualHref(new URLSearchParams(query), { agrupar: event.target.value });
-      startTransition(() => router.push(href + "#matriz"));
+      const next = event.target.value;
+      navigate({ agrupar: next, ...(next !== "client" ? { cliente_matriz: null } : {}), ...(next === "total" ? { fuera_objetivo: null } : {}) });
     }}>
       {Object.entries(ANNUAL_DIMENSIONS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </Select>
-  </label>;
+  </label>
+  <MultiChoice name="cliente" options={clients} disabled={pending} emptyLabel={report.reference_snapshot ? undefined : "Todavía no hay una foto REF publicada."} selected={report.filters.matrix_client ? [report.filters.matrix_client] : []} onChange={entries => {
+    navigate({ agrupar: "client", cliente_matriz: entries.at(-1) ?? null, ...(report.reference_snapshot ? { foto_ref: report.reference_snapshot } : {}) });
+  }} />
+  <label className="annual-target-filter"><input type="checkbox" checked={params.has("fuera_objetivo")} disabled={pending}
+    onChange={event => navigate({ agrupar: group === "total" ? "client" : group, fuera_objetivo: event.target.checked ? "1" : null })} /> Solo bajo objetivo</label>
+  </div>;
 }

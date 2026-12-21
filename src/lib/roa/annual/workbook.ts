@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import { HEADERS } from "../../imports/contracts.ts";
-import { ACCOUNT_COHORT_STATUS, ANNUAL_DIMENSIONS, MONTH_STATES, accountCoverage, displayedMetric, includesAdvisory, metricCoverage, metricStatus, reportQuarters, roaPeriodLabel, type AnnualReport, type AnnualRoaExclusions } from "./contracts.ts";
+import { ACCOUNT_COHORT_STATUS, ANNUAL_DIMENSIONS, DEFAULT_BROKERAGE_TARGET, MONTH_STATES, accountCoverage, displayedMetric, includesAdvisory, metricCoverage, metricStatus, reportQuarters, roaPeriodLabel, type AnnualReport, type AnnualRoaExclusions } from "./contracts.ts";
 
 const xml = (value: string) => value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const column = (index: number): string => index < 26 ? String.fromCharCode(65 + index) : column(Math.floor(index / 26) - 1) + column(index % 26);
@@ -157,13 +157,19 @@ export function buildAnnualWorkbook(report: AnnualReport) {
     ["Filtros (identificadores y base)", JSON.stringify(report.filters)].map(textCell),
     ["Atribución", report.basis === "referencia" ? "REF actual; etiquetas, sin identidades ni vigencias históricas" : "FA/equipo al cierre mensual; cliente y servicio actuales"].map(textCell),
     ["Tolerancia Advisory provisional · bps", report.tolerance_bps, "Pendiente de validación del negocio"].map(textCell),
+    ...(report.formula_version === "annual_roa_v3" ? [["Objetivo Brokerage · %", report.brokerage_target ?? DEFAULT_BROKERAGE_TARGET, "Brokerage agrupa las cuentas fuera de Advisory."].map(textCell)] : []),
     ["Metodología", "AUM trimestral comparable = suma de stocks mensuales consolidados /3; Revenue = SUM(Payout broker); ROA trimestral % = Revenue ×1200 / suma de stocks; Fee % = SUM(AUM × tasa anual) ×100 / SUM(AUM); desvío bps = (ROA% − Fee%) ×100."].map(textCell),
     ["Período anualizado", report.filters.quarter ? `Q${report.filters.quarter} ${report.year}` : `${report.period_months} meses desde Q1. Revenue conocido incluye los cuatro trimestres y puede ser parcial.`].map(textCell),
-    ["Cobertura parcial", "AUM observado = promedio de los meses con stock conocido. El ROA parcial usa cuentas comparables con tres meses válidos por trimestre. El Fee compara con el ROA de las cuentas que además tienen tasa publicada."].map(textCell),
+    ["Cobertura parcial", report.formula_version === "annual_roa_v3"
+      ? "El ROA parcial exige tres fotos válidas y tres publicaciones de Revenue del custodio. Usa el Revenue observado del trimestre, con al menos un movimiento y todos los importes presentes. Los meses sin movimientos siguen visibles. El Fee usa además una tasa publicada."
+      : "AUM observado = promedio de los meses con stock conocido. El ROA parcial usa cuentas comparables con tres meses válidos por trimestre. El Fee compara con el ROA de las cuentas que además tienen tasa publicada."].map(textCell),
     ["Tasas", "Versiones publicadas por cuenta/trimestre. Sin historia intratrimestral; no se aplica retroactivamente una tasa actual sin evidencia. Cobertura de cuentas = con alguna tasa en el período; la cobertura por AUM considera cada mes."].map(textCell),
     ["Calidad", "Cobertura esperada sin certificar; datos observados provisionales. Payout broker pendiente de validación económica. Ausencia no es cero. Conjuntos mixtos no comparan ROA total contra Fee Advisory."].map(textCell),
     ["Precisión Excel", "Excel puede limitar los números a 15 dígitos significativos. La hoja Decimales exactos conserva como texto todos los valores SQL sin pérdida; los formatos visuales no cambian los cálculos."].map(textCell),
   ];
+  if (report.filters.matrix_client || report.filters.matrix_red) {
+    info.push(["Filtros de matriz", "Cliente de matriz y bajo objetivo filtran las filas de la hoja trimestral. El consolidado y el detalle de cuenta y movimiento siguen los filtros generales."].map(textCell));
+  }
   if (report.account_detail) {
     info.push(["Detalle de la selección", "ID cuenta vincula las hojas y conserva las cuentas de distintos custodios separadas. Al agrupar por Cliente, el ID cliente vincula los trimestres con los cuenta-meses y movimientos de esta revisión."].map(textCell));
     info.push(["Unidad de análisis", "La hoja mensual contiene una fila por cuenta y mes. Sumá Revenue por período y compará AUM mes a mes. Para análisis trimestral usá los indicadores calculados en la primera hoja."].map(textCell));

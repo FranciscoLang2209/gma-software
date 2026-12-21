@@ -179,7 +179,7 @@ export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false
  assert.ok((await (await request('/rentabilidad?anio=2026&cuenta=eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee')).text()).includes('Sin datos para los filtros seleccionados'));
  const quarterPath='/api/rentabilidad/anual?anio=2025&periodo=2&agrupar=custodian';
  const q2=await (await request(quarterPath)).json();
- assert.equal(q2.formula_version,'annual_roa_v2');
+ assert.equal(q2.formula_version,'annual_roa_v3');
  assert.equal(q2.monthly.length,3);assert.equal(q2.monthly[0].period,'2025-04-01');
  assert.equal(q2.year_revenue_usd,'4875');
  assert.equal(q2.total.quarters[1].matched_roa.revenue_usd,'1275');
@@ -195,6 +195,20 @@ export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false
  assert.equal(quarterTotal[4],q2.total.quarters[1].matched_roa.roa_percent);
  const quarterHTML=await (await request(quarterPath.replace('/api/rentabilidad/anual','/rentabilidad'))).text();
  assert.ok(quarterHTML.includes('ROA parcial')&&quarterHTML.includes('AUM disponible en 3 de 3 meses'));
+ const matrixClientParams=`anio=2024&comparar=2025&periodo=1&base=referencia&foto_ref=${snapshot}&agrupar=client&cliente_matriz=1&fuera_objetivo=1&tolerancia=3`;
+ const matrixClientPath='/api/rentabilidad/anual?'+matrixClientParams;
+ const matrixClient=await (await request(matrixClientPath)).json();
+ assert.equal(matrixClient.row_count,1);
+ assert.equal(matrixClient.rows[0].key,'1');
+ assert.equal(matrixClient.total.quarters[0].revenue_usd,'450');
+ const matrixClientFile=await request(matrixClientPath+'&formato=xlsx-completo&revision='+matrixClient.revision);
+ assert.equal(matrixClientFile.status,200);
+ const matrixClientRows=await readSheet(Buffer.from(await matrixClientFile.arrayBuffer()),'Por cliente y trimestre');
+ assert.equal(matrixClientRows.length,2);
+ assert.equal(matrixClientRows[1][1],'1');
+ const comparisonHTML=await (await request('/rentabilidad?'+matrixClientParams)).text();
+ assert.match(comparisonHTML.replaceAll('<!-- -->',''), /Ver matriz de 2025/);
+ assert.match(comparisonHTML, /Comparación trimestral entre años/);
  const cardPath='/rentabilidad?anio=2026&periodo=1&agrupar=client&limite=1&equipo=sin_asignar&foto_ref='+snapshot
   +'&custodio=10000000-0000-0000-0000-000000000001';
  const cardHTML=await (await request(cardPath)).text();

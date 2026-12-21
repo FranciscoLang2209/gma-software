@@ -1,5 +1,5 @@
 "use client";
-import { exact } from "@/lib/queries/presentation";
+import { dateLabel, exact } from "@/lib/queries/presentation";
 import { DatePicker } from "./ui/date-picker";
 import { Select } from "./ui/select";
 import { useRef, useState, type FormEvent } from "react";
@@ -22,6 +22,8 @@ type BatchLink = {
   period: string;
   status: string;
   custodian_id: string;
+  file_name_original?: string;
+  created_at?: string;
 };
 type Detail = {
   batch: BatchLink & {
@@ -94,12 +96,15 @@ export function ImportPreparation({
     );
     return data;
   }
+  const reviewRef = useRef<HTMLElement>(null);
   async function open(id: string) {
     setBusy(true);
     setError("");
     setOnlyErrors(false);
     try {
       await load(id, 0, false);
+      // Focus once the selected batch has rendered.
+      requestAnimationFrame(() => reviewRef.current?.focus());
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -171,6 +176,29 @@ export function ImportPreparation({
   const frozen = !!detail?.batch.parsing_conventions.configuration;
   return (
     <>
+      <section className="panel import-panel">
+        <h2><History size={18} aria-hidden="true" /> Archivos mensuales recientes</h2>
+        <p>Últimas 50 cargas. Si figura «Original registrado», abrí el archivo para validar, revisar y publicar.</p>
+        <ul className="import-history-list">
+          {batches.map((b) => (
+            <li key={b.id}>
+              <button
+                className="import-history"
+                disabled={busy}
+                onClick={() => open(b.id)}
+              >
+                {b.file_name_original && <strong>{b.file_name_original}</strong>}
+                {b.source.toUpperCase()} · {b.period} ·{" "}
+                {custodians.find((c) => c.id === b.custodian_id)?.code ??
+                  "Custodio pendiente"}{" "}
+                {b.created_at && <span>{dateLabel(b.created_at)}</span>}
+                <StatusBadge status={detail?.batch.id === b.id ? detail.batch.status : b.status} />
+              </button>
+            </li>
+          ))}
+        </ul>
+        {!batches.length && <p>Sin archivos mensuales registrados.</p>}
+      </section>
       <WorkflowSteps status={detail?.batch.status} />
       <section className="panel import-panel">
         <div className="section-heading"><div><p className="eyebrow">PASO 1 · FUENTE Y ALCANCE</p><h2><Upload size={18} aria-hidden="true" /> Cargar archivo privado</h2></div><span className="semantic-badge">Solo administrador</span></div>
@@ -276,7 +304,7 @@ export function ImportPreparation({
         </p>
       )}
       {detail && (
-        <section className="panel import-panel" aria-busy={busy}>
+        <section ref={reviewRef} tabIndex={-1} className="panel import-panel" aria-busy={busy}>
           <h2>Revisión de {detail.batch.file_name_original}</h2>
           <p role="status">
             {detail.batch.source.toUpperCase()} · {detail.batch.period} ·
@@ -505,30 +533,6 @@ export function ImportPreparation({
           </p>
         </section>
       )}
-      <section className="panel import-panel">
-        <h2><History size={18} aria-hidden="true" /> Preparaciones recientes</h2>
-        <p>
-          Últimas 50 al abrir esta página. Una carga nueva se muestra arriba;
-          recargá para actualizar el historial.
-        </p>
-        <ul className="import-history-list">
-          {batches.map((b) => (
-            <li key={b.id}>
-              <button
-                className="import-history"
-                disabled={busy}
-                onClick={() => open(b.id)}
-              >
-                {b.source.toUpperCase()} · {b.period} ·{" "}
-                {custodians.find((c) => c.id === b.custodian_id)?.code ??
-                  "Custodio pendiente"}{" "}
-                <StatusBadge status={b.status} />
-              </button>
-            </li>
-          ))}
-        </ul>
-        {!batches.length && <p>Sin preparaciones anteriores.</p>}
-      </section>
     </>
   );
 }

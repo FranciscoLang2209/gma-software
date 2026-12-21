@@ -60,6 +60,20 @@ export async function verifyImportWorkflow({ request, appOrigin, sql, asRole, ad
   const aum = (month, value, account = "000123") => ({ "Top Level Holding Account": "Cliente SINTETICO privado", "Holding Account Number": account, "Account Number bd_REV": `REV-${account}`, "Value (USD)": value, mes: month, año: "2028" });
   const revenue = (month, value, custodian = custodians[0], account = "000123") => ({ CUSTODIO: custodian.code, MES: month, AÑO: "2028", ACCOUNT: account, NAME: "SECRETO SINTETICO DE ARCHIVO", "Payout broker": value });
 
+  for (const month of ["01", "02", "03"]) {
+    const period = `2029-${month}-01`;
+    const form = new FormData();
+    form.set("file", new File([csv("aum", [{ ...aum(month, "100"), año: "2029" }])], `SINTETICO-pendiente-${month}.csv`));
+    form.set("requestId", randomUUID());
+    form.set("options", JSON.stringify({ source: "aum", period, custodianId: custodians[0].id, custodianCode: custodians[0].code, sheet: "CSV", numericFormat: "dot", delimiter: "," }));
+    await json(await request("/api/importaciones", true, { method: "POST", headers: { Origin: appOrigin }, body: form }));
+  }
+  const refreshedImports = await (await request("/importaciones", true)).text();
+  for (const month of ["01", "02", "03"]) assert.ok(refreshedImports.includes(`SINTETICO-pendiente-${month}.csv`));
+  assert.match(refreshedImports, /Original registrado/);
+  assert.equal((await json(await request("/api/consultas?desde=2029-01&hasta=2029-03"))).total.aum_usd, null);
+  assert.ok(!(await (await request("/importaciones")).text()).includes("SINTETICO-pendiente"));
+
   await verifyImportQuality({ request, appOrigin, sql, asRole, adminSub, custodian: custodians[0] });
 
   const fa = await upload("fa", "2028-01-01", custodians[0], [{ "ACC # Addepar": "000AD", ACCOUNT: "000123", "Owner Name payout": "Conservar SINTETICO", Broker: "Comercial SINTETICO integral", Grupo: "Referencia SINTETICA", "OLD Owner Name payout": "No acredita historia", Client: "Cliente SINTETICO privado" }]);
@@ -167,6 +181,9 @@ export async function verifyImportWorkflow({ request, appOrigin, sql, asRole, ad
     assert.equal((await post(`/api/importaciones/${pendingChild.id}`, { options: { ...options, period: pendingChild.period, sheet: "OTRA" } })).status, 409, "configuración histórica no se modifica desde hijo");
     assert.ok((await json(await request(`${endpoint}/${requestId}`, true))).children.every((c) => c.status === "uploaded"));
     const { id } = await json(await request(endpoint, true, { method: "POST", headers: { Origin: appOrigin }, body: form() }));
+    const refreshedHistory = await (await request("/importaciones?modo=historical", true)).text();
+    assert.match(refreshedHistory, /Archivos históricos recientes/);
+    assert.match(refreshedHistory, /SINTETICO-36-meses\.csv/);
     const retry = await json(await request(endpoint, true, { method: "POST", headers: { Origin: appOrigin }, body: form() })); assert.equal(retry.id, id);
     const requestHistory = () => request(`${endpoint}/${id}`, true);
     const historical = async (operation, input) => json(await post(`${endpoint}/${id}`, { operation, input }));

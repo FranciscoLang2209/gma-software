@@ -268,12 +268,44 @@ select pg_temp.assert_true(public.annual_roa_report(2020,filters=>'{"quarter":1,
 select pg_temp.expect_error($q$select public.annual_roa_report(2020,filters=>'{"roa_exclusions":false}')$q$,'22023');
 select pg_temp.expect_error($q$select public.annual_roa_report(2020,filters=>'{"roa_exclusions":true,"account_detail":true}')$q$,'22023');
 select public.annual_roa_report(2020,filters=>'{"service":["Brokerage"]}') brokerage_q \gset
-select pg_temp.assert_true((:'brokerage_q'::jsonb#>>'{total,quarters,0,aum_average_usd}')::numeric=1000000
- and (:'brokerage_q'::jsonb#>>'{total,quarters,0,roa_percent}')::numeric=0.50
- and :'brokerage_q'::jsonb#>'{total,quarters,0}' @> '{"revenue_usd":"1250","classification":"OK","color":"amber"}',
- '900k/1M/1.1M y 1250 => AUM 1M, ROA 0.50% y Brokerage correcto');
+select pg_temp.assert_true((:'brokerage_q'::jsonb#>>'{total,quarters,0,matched_roa,aum_average_usd}')::numeric=1000000
+ and (:'brokerage_q'::jsonb#>>'{total,quarters,0,matched_roa,roa_percent}')::numeric=0.50
+ and :'brokerage_q'::jsonb#>'{total,quarters,0,matched_roa}' @> '{"revenue_usd":"1250","classification":"Bajo objetivo","color":"red"}'
+ and :'brokerage_q'::jsonb->>'year_revenue_usd'='10250',
+ 'Brokerage residual conserva el Revenue de la cuenta sin AUM y la base de ROA queda alineada');
 select pg_temp.assert_true(not has_function_privilege('authenticated','app_private.annual_roa_observed_cohort(jsonb,bigint,bigint,boolean,boolean,numeric)','EXECUTE'),'cohorte interna');
 select pg_temp.expect_error($q$select public.annual_roa_report(2020,filters=>'{"quarter":null}')$q$,'22023');
+reset role;
+
+-- Payout trimestral intermitente: dos meses con movimientos y tres alcances publicados.
+update app_private.accounts set service='sin_clasificar' where id='20000000-0000-0000-0000-000000000001';
+select pg_temp.seed('aum','2020-04-01',1,'[[1,"900000"]]');
+select pg_temp.seed('aum','2020-05-01',1,'[[1,"1000000"]]');
+select pg_temp.seed('aum','2020-06-01',1,'[[1,"1100000"]]');
+select pg_temp.seed('revenue','2020-04-01',1,'[[1,"400"],[1,"400"],[1,"-50"]]');
+select pg_temp.seed('revenue','2020-05-01',1,'[[3,"9"]]');
+set local role authenticated;
+select pg_temp.assert_true(public.annual_roa_report(2020,filters=>'{"quarter":2,"service":["Brokerage"]}')
+ #>'{total,quarters,1,matched_roa}'='null','mayo sin fila y junio sin publicación: ROA N/D');
+reset role;
+select pg_temp.seed('revenue','2020-06-01',1,'[[1,"500"]]');
+set local role authenticated;
+select public.annual_roa_report(2020,filters=>'{"quarter":2,"service":["Brokerage"],"matrix_client":"40000000-0000-0000-0000-000000000001","matrix_red":true}',group_by=>'client',page_size=>1) feedback \gset
+select pg_temp.assert_true(:'feedback'::jsonb @> '{"row_count":1,"brokerage_target":"0.65","formula_version":"annual_roa_v3"}'
+ and :'feedback'::jsonb#>'{rows,0,quarters,1}' @> '{"roa_percent":null,"missing_revenue":1,"matched_roa":{"revenue_gap_months":1,"revenue_usd":"1250","color":"red"}}'
+ and (:'feedback'::jsonb#>>'{rows,0,quarters,1,matched_roa,roa_percent}')::numeric=0.50
+ and :'feedback'::jsonb->>'year_revenue_usd'='1259','ROA parcial sobre Revenue observado y filtros de matriz previos a paginación');
+select pg_temp.assert_true(public.annual_roa_report(2020,filters=>:'feedback'::jsonb->'filters'||'{"brokerage_target":"0.50"}',group_by=>'client') @>
+ '{"row_count":0,"comparison_entity":{"quarters":[{},{"matched_roa":{"color":"green","classification":"En objetivo"}}]}}',
+ 'el objetivo exacto deja de estar en rojo, el cliente sigue disponible para comparar años');
+select pg_temp.assert_true(public.annual_roa_report(2020,filters=>:'feedback'::jsonb->'filters'||'{"roa_exclusions":true}',group_by=>'client',expected_revision=>:'feedback'::jsonb->>'revision')
+ #>'{rows,0}' @> '{"account_id":"20000000-0000-0000-0000-000000000003"}',
+ 'la cuenta con Revenue intermitente participa en la base y sale del listado de exclusiones');
+reset role;
+select pg_temp.seed('revenue','2020-05-01',1,'[[1,null],[3,"9"]]');
+set local role authenticated;
+select pg_temp.assert_true(public.annual_roa_report(2020,filters=>'{"quarter":2}')
+ #>'{total,quarters,1,matched_roa}'='null','un movimiento con importe faltante sigue bloqueando la base comparable');
 reset role;
 rollback;
 \o
