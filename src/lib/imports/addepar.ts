@@ -7,7 +7,12 @@ export type AddeparOptions = {
   institutions: { name: string; code: string }[];
   withoutInstitution: { holding: string; code: string }[];
   confirmed: boolean;
+  keepPending?: boolean;
 };
+
+export function unallocatedBalance(row: RawRow) {
+  return row.cells[0]?.value === "No Holding Account" && !row.cells[1]?.value && !row.cells[3]?.value;
+}
 
 export function addeparReport(book: Book) {
   const sheet = book.sheets[0];

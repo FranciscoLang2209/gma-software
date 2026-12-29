@@ -10,6 +10,7 @@ import { queryAnnualRoa } from "@/lib/roa/annual/server";
 import { roaFailure } from "@/lib/roa/server";
 import { dateLabel, exact, monthLabel, percent, usd, usdRounded, type Search } from "@/lib/queries/presentation";
 import { clearReferenceFilters } from "@/lib/queries/references";
+import { AddeparPending } from "./addepar-pending";
 
 const bps = (value: string | null) => value === null ? "N/D" : `${exact(value)} bps`;
 
@@ -198,6 +199,9 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
       <section className="panel report-section" id="meses"><h2>Cobertura y metodología</h2>
         {monthly.length > 0 && <details open><summary>Disponibilidad por mes</summary><div className="table-scroll annual-detail-table"><table className="data-table"><thead><tr><th scope="col">Mes</th><th scope="col">AUM observado</th><th scope="col">Revenue conocido</th><th scope="col">Cuentas sin foto válida</th><th scope="col">Cuentas sin Revenue completo</th></tr></thead>
           <tbody>{monthly.map(m => <tr key={m.period}><th scope="row">{monthLabel(m.period)}</th><td>{usd(m.aum_usd)}</td><td>{usd(m.revenue_usd)}</td><td>{m.missing_aum}</td><td>{m.missing_revenue}</td></tr>)}</tbody></table></div></details>}
+        {!Object.values(ANNUAL_FILTERS).some(key => report.filters[key]?.length) &&
+          !["client", "advisor", "team"].some(key => key in (report.filters.reference ?? {})) &&
+          <AddeparPending supabase={supabase} months={monthly} />}
         <details><summary>Fórmulas, tasas y período efectivo</summary>
           <p>El AUM observado promedia los stocks mensuales conocidos. Un mes sin foto queda fuera del promedio. Las fotos ausentes por cuenta dejan el stock del mes como parcial.</p>
           <p>El ROA trimestral anualiza el Revenue multiplicándolo por cuatro y lo divide por el AUM promedio. El ROA anualizado de varios trimestres usa las bases consolidadas y el factor 12 dividido por los meses incluidos. Se exige al menos una base comparable en cada trimestre del período. Los trimestres abiertos muestran importes observados.</p>

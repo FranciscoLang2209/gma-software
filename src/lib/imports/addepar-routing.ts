@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { addeparReport, type AddeparOptions } from "./addepar.ts";
+import { addeparReport, unallocatedBalance, type AddeparOptions } from "./addepar.ts";
 import type { Custodian } from "./historical";
 import type { Book } from "./contracts";
 import { sha256 } from "./read.ts";
@@ -32,12 +32,12 @@ export async function addeparRouting(supabase: SupabaseClient, book: Book, custo
   const saved: AddeparOptions["institutions"] = previous?.[0]?.options.addepar?.institutions ?? [];
   const groups = new Map<string, { count: number; known: Set<string> }>();
   const withoutInstitution: AddeparOptions["withoutInstitution"] = [];
-  const unresolved: { row: number; amount: string }[] = [];
+  const unresolved: { row: number; amount: string; eligible?: boolean }[] = [];
   for (const row of report.rows) {
     const [holding, institution, value] = row.cells.map(c => c.value ?? "");
     const matches = holdings.get(holding) ?? [];
     if (!holding.trim() || holding.trim().toLowerCase() === "no holding account") {
-      unresolved.push({ row: row.number, amount: value });
+      unresolved.push({ row: row.number, amount: value, eligible: unallocatedBalance(row) && row.number === report.total.number - 1 });
     } else if (!institution.trim()) {
       if (matches.length === 1 && matches[0]) withoutInstitution.push({ holding, code: matches[0] });
       else unresolved.push({ row: row.number, amount: value });
@@ -69,5 +69,7 @@ export function confirmRouting(preview: AddeparPreview, raw: AddeparOptions & { 
       throw new Error("Elegí un custodio registrado para cada institución.");
     return { name, code: matches[0].code };
   });
-  return { institutions, withoutInstitution: preview.withoutInstitution, confirmed: true };
+  if (raw.keepPending && !preview.unresolved.some(row => row.eligible))
+    throw new Error("Solo se puede conservar como pendiente el saldo No Holding Account al final del reporte.");
+  return { institutions, withoutInstitution: preview.withoutInstitution, confirmed: true, ...(raw.keepPending === true ? { keepPending: true } : {}) };
 }

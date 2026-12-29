@@ -3,7 +3,7 @@ import Link from "next/link";
 import { DatePicker } from "./ui/date-picker";
 import { requireAccess } from "@/lib/auth/access";
 import { loadScreen } from "@/lib/queries/screen";
-import { type Search, reportHref } from "@/lib/queries/presentation";
+import { ENTITY_FILTERS, type Search, reportHref } from "@/lib/queries/presentation";
 import { DataNoticeView } from "./availability-notice";
 import { reportNotice } from "@/lib/queries/availability";
 import { ReferenceClassification } from "./reference-classification";
@@ -11,6 +11,7 @@ import { CommercialOverview } from "./commercial-overview";
 import { CoverageDisclosure } from "./coverage-disclosure";
 import { SummaryActions, SummaryOverview } from "./summary-overview";
 import { ReportDataStatus, ReportFilters, ReportTable } from "./report-view";
+import { AddeparPending } from "./addepar-pending";
 
 export async function ReportScreen({ search, commercial = false }: { search: Search; commercial?: boolean }) {
   const { supabase, role } = await requireAccess();
@@ -33,6 +34,8 @@ export async function ReportScreen({ search, commercial = false }: { search: Sea
     <DataNoticeView notice={reportNotice(report)} availability={report.availability} params={params} path={path} admin={role === "admin"} />
     <ReportDataStatus report={report} params={params} path={path} />
     {!commercial && <SummaryOverview report={report} params={params} />}
+    {!Object.keys(ENTITY_FILTERS).some(key => params.has(key)) && !["ref_cliente", "ref_comercial", "ref_equipo"].some(key => params.has(key)) &&
+      <AddeparPending supabase={supabase} months={report.months.slice(-1)} />}
     {commercial && <CommercialOverview report={report} params={params} />}
     <ReferenceClassification report={report} params={params} />
     <ReportTable report={report} params={params} path={path} />

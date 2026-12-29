@@ -2,7 +2,7 @@ import { HEADERS, IMPORT_VALIDATION_VERSION, validateSourceReview, type SourceRe
 import { prepare, prepareHeaders, periodFromCells } from "./validate.ts";
 import { textSearchKey } from "../data/normalization.ts";
 import { identifierIssues } from "./identifiers.ts";
-import { addeparCustodian, addeparReport, type AddeparOptions } from "./addepar.ts";
+import { addeparCustodian, addeparReport, unallocatedBalance, type AddeparOptions } from "./addepar.ts";
 
 export type Custodian = { id: string; code: string; name?: string };
 export type ReferenceFile = {
@@ -59,6 +59,9 @@ export function prepareHistorical(book: Book, options: HistoricalOptions) {
   if (addepar && (options.source !== "aum" || !options.multiCustodian || options.excludedRows?.length || !addepar.confirmed))
     throw new Error("Confirmá los custodios de Addepar y conservá todas las filas del mes.");
   const report = addepar ? addeparReport(book) : undefined;
+  const pending = addepar?.keepPending ? report?.rows.at(-1) : undefined;
+  if (addepar?.keepPending && (!pending || !unallocatedBalance(pending)))
+    throw new Error("Se requiere la fila No Holding Account inmediatamente antes del Total.");
   const header = report?.header ?? (options.multiCustodian ? historicalHeader(sheet, options.source, options.headerRow) : sheet.rows[0]);
   const headerReport = prepare({ sheets: [{ ...sheet, rows: [header] }] }, { ...options, period: "1900-01-01" }, undefined, !!addepar);
   const index = (name: string) => headerReport.headers.findIndex((h) => h.canonical === name);
@@ -82,6 +85,7 @@ export function prepareHistorical(book: Book, options: HistoricalOptions) {
   }
   let blankRows = 0;
   for (const row of report?.rows ?? sheet.rows.filter((r) => r.number > header.number)) {
+    if (row === pending) continue;
     if (excluded.has(row.number)) continue;
     if (row.cells.every((c) => !c.value && c.formula === undefined)) { blankRows++; continue; }
     const period = report?.period ?? periodFromCells(row.cells[index(options.source === "aum" ? "mes" : "MES")] ?? { kind: "empty", value: null }, row.cells[index(options.source === "aum" ? "año" : "AÑO")] ?? { kind: "empty", value: null });
@@ -126,7 +130,7 @@ export function prepareHistorical(book: Book, options: HistoricalOptions) {
     exceptionSummary: summarizeExceptions(partitions),
     warnings: options.references?.warnings ?? [],
     parserVersion: addepar ? 4 : options.multiCustodian ? 3 : 2,
-    ...(report ? { addepar: { period: report.period, total: report.total, reported: report.reported, sum: report.sum, rowCount: report.rows.length } } : {}),
+    ...(report ? { addepar: { period: report.period, total: report.total, reported: report.reported, sum: report.sum, rowCount: report.rows.length, ...(pending ? { pending } : {}) } } : {}),
     sheet: sheet.name, headerRow: header.number,
     preamble: sheet.rows.filter((r) => r.number < header.number),
     excludedRows: sheet.rows.filter((r) => excluded.has(r.number)), exclusionReason: options.exclusionReason ?? null,

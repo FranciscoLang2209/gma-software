@@ -311,7 +311,7 @@ export async function verifyImportWorkflow({ request, appOrigin, sql, asRole, ad
       ["009", "SYNTHETIC ALPHA", { n: "0.01" }, ""],
       ["Total", "", { n: "100.01000000000002" }, ""],
     ];
-    const uploadAddepar = async (sourceRows, withRef = false) => {
+    const uploadAddepar = async (sourceRows, withRef = false, keepPending = false) => {
       const id = randomUUID();
       const file = new File([xlsx([{ name: "Portfolio View", rows: sourceRows }])], "SINTETICO-Addepar.xlsx");
       const send = (addepar, admin = true) => {
@@ -326,7 +326,7 @@ export async function verifyImportWorkflow({ request, appOrigin, sql, asRole, ad
       assert.equal(preview.period, "2032-02-01");
       const institutions = preview.institutions.map(({ name }, i) => ({ name, code: custodians[i].code }));
       assert.equal((await send({ hash: preview.hash, institutions, confirmed: false })).status, 400);
-      await json(await send({ hash: preview.hash, institutions, confirmed: true }));
+      await json(await send({ hash: preview.hash, institutions, confirmed: true, keepPending }));
       const state = await json(await request(`${endpoint}/${id}`, true));
       assert.equal(state.children.length, 2);
       assert.equal(state.upload.manifest.addepar.sum, "100.01");
@@ -339,8 +339,9 @@ export async function verifyImportWorkflow({ request, appOrigin, sql, asRole, ad
       input: { child_id: child.id, evidence: "Addepar sintético, custodio verificado", confirm_exact: true } });
     assert.equal((await resolveAddepar(blocked, blocked.children[0])).status, 409);
     assert.equal((await post(`${endpoint}/${blocked.upload.id}`, { operation: "review", input: { confirm_all: true } })).status, 409);
-    for (const withRef of [false, true]) {
-      const state = await uploadAddepar(rows, withRef);
+    for (const [withRef, keepPending] of [[false, true], [false, false], [true, false]]) {
+      const sourceRows = keepPending ? [...rows.slice(0, 6), ["No Holding Account", "", { n: "0.01" }, ""], rows[7]] : rows;
+      const state = await uploadAddepar(sourceRows, withRef, keepPending);
       for (const child of state.children) {
         assert.equal((await json(await resolveAddepar(state, child))).done, true);
         await review(child.id);
@@ -349,8 +350,17 @@ export async function verifyImportWorkflow({ request, appOrigin, sql, asRole, ad
       const ready = await json(await post(path, { operation: "review", input: { confirm_all: true } }));
       await json(await post(path, { operation: "publish", input: { token: ready.upload.review.token } }));
       const result = await json(await request("/api/consultas?desde=2032-02&hasta=2032-02"));
-      assert.equal(result.total.aum_usd, "100.01");
-      assert.equal(sql(asRole(adminSub, `select count(distinct account_id) from app_private.aum_current where period='2032-02-01'`)).trim(), "3");
+      assert.equal(result.total.aum_usd, keepPending ? "100.0" : "100.01");
+      const pending = JSON.parse(sql(asRole(sub, "select public.published_addepar_pending('2032-02-01','2032-02-01')")));
+      assert.deepEqual(pending, keepPending ? [{ period: "2032-02-01", amount: "0.01" }] : []);
+      if (keepPending) {
+        const html = await (await request("/?desde=2032-02&hasta=2032-02")).text();
+        assert.match(html, /AUM pendiente de asignar/);
+        assert.match(html, /USD 100,01/);
+        const filtered = await (await request(`/?desde=2032-02&hasta=2032-02&custodio=${custodians[0].id}`)).text();
+        assert.doesNotMatch(filtered, /AUM pendiente de asignar/);
+      }
+      assert.equal(sql(asRole(adminSub, `select count(distinct account_id) from app_private.aum_current where period='2032-02-01'`)).trim(), keepPending ? "2" : "3");
       assert.equal(sql(asRole(adminSub, `select count(*) from app_private.account_identifiers where source='revenue' and account_id in (select account_id from app_private.aum_current where period='2032-02-01')`)).trim(), withRef ? "1" : "0");
     }
     console.log("OK Addepar sintético: dos custodios, AUM sin REF, REF opcional, rechazo de saldo no identificado y cierre conciliado.");

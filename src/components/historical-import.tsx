@@ -58,6 +58,7 @@ export function HistoricalImport({ custodians, initialId = "", recent }: { custo
         form.set("requestId", requestId.current);
         form.set("options", JSON.stringify({ source, custodianId: custodian?.id, custodianCode: custodian?.code,
           ...(addepar ? { addepar: preview ? { hash: preview.hash, confirmed: form.get("confirmInstitutions") === "on",
+            keepPending: form.get("keepPending") === "on",
             institutions: preview.institutions.map(({ name }, i) => ({ name, code: form.get(`institution-${i}`) })) } : { preview: true } } : {}),
           ...(multiple ? { multiCustodian: true, headerRow: Number(form.get("headerRow") || 0), referenceSheet: form.get("referenceSheet"),
             excludedRows: String(form.get("excludedRows") || "").split(",").filter((n) => n.trim()).map(Number), exclusionReason: form.get("exclusionReason") } : {}),
@@ -221,7 +222,9 @@ export function HistoricalImport({ custodians, initialId = "", recent }: { custo
             {custodians.map(c => <option value={c.code} key={c.id}>{c.code} · {c.name}</option>)}
           </Select></label>)}
         {!!preview.withoutInstitution.length && <p>Sin institución, con identidad acreditada en AUM: {preview.withoutInstitution.map(item => `${item.holding} · ${item.code}`).join(", ")}.</p>}
-        {!!preview.unresolved.length && <p role="alert">Falta identificar la cuenta o el custodio de {preview.unresolved.length} filas ({preview.unresolved.map(r => `fila ${r.row} · USD ${exact(r.amount)}`).join(", ")}). Corregí el original antes de publicar el mes.</p>}
+        {preview.unresolved.map(r => r.eligible ? <label key={r.row}>
+          <input type="checkbox" name="keepPending" disabled={busy} /> Conservar No Holding Account (fila {r.row} · USD {exact(r.amount)}) como saldo pendiente de asignar, separado de las cuentas y del cálculo de ROA.
+        </label> : <p key={r.row} role="alert">Fila {r.row} · USD {exact(r.amount)}. Falta identificar la cuenta o su custodio. Corregí el original antes de publicar.</p>)}
         <label><input type="checkbox" required name="confirmInstitutions" disabled={busy} /> Confirmo los custodios por institución y las cuentas acreditadas. Si adjunté REF, confirmo sus pares y custodios.</label>
       </section>}
       <Button disabled={busy || !custodians.length}>{addepar && !preview ? "Analizar instituciones" : "Analizar y guardar original"}</Button>
@@ -246,6 +249,7 @@ export function HistoricalImport({ custodians, initialId = "", recent }: { custo
       </details>}
       <p>Hoja incluida: {manifest.sheet}. Encabezados en fila {manifest.headerRow ?? 1}. Filas excluidas con motivo: {manifest.excludedRows?.length ?? 0}. Hojas excluidas: {manifest.excludedSheets.join(", ") || "ninguna"}. Filas vacías: {manifest.blankRows}. Filas sin alcance válido: {manifest.unroutable.length}.</p>
       {manifest.addepar && <p>Addepar · {manifest.addepar.period.slice(0, 7)} · {manifest.addepar.rowCount} filas. Saldo USD {exact(manifest.addepar.sum)}. Total de control en fila {manifest.addepar.total.number}, conciliado al centavo.</p>}
+      {manifest.addepar?.pending && <p role="status">No Holding Account · fila {manifest.addepar.pending.number} · USD {exact(manifest.addepar.pending.cells[2].value)} pendiente de asignar. Se conserva en el total del archivo, separado de las cuentas y del ROA.</p>}
       {detail.upload.options.addepar && <details><summary>Instituciones y custodios confirmados</summary>
         <ul>{detail.upload.options.addepar.institutions.map(item => <li key={item.name}>{item.name} → {item.code}</li>)}</ul>
       </details>}
