@@ -43,7 +43,7 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
       />
       <section className="panel import-panel">
         <h2>Actualización mensual y cuentas nuevas</h2>
-        <p>Prepará AUM y Revenue por mes y custodio. Si el archivo abarca varios meses o custodios, usá la carga histórica. Revisá el alcance y las diferencias con la versión vigente antes de publicar.</p>
+        <p>Para el Excel mensual de Addepar con varios custodios, elegí Histórica y luego AUM mensual de Addepar. Revisá el alcance y las diferencias con la versión vigente antes de publicar.</p>
         <p>Para una cuenta nueva, revisá su custodio y sus identificadores en <Link href="/correspondencias">Correspondencias</Link>. En AUM histórico, el REF adjunto acredita el vínculo entre los números de cuenta. Los filtros de cliente, FA y equipo de Rentabilidad usan la última foto REF publicada por el operador.</p>
       </section>
     </>

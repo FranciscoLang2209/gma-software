@@ -49,7 +49,7 @@ function xml(
   parser.on("text", (s, decode) => text(decode(s)));
   parser.parse(content);
 }
-export type ReadLimits = { rows: number; expanded: number; mergedPreambleRows?: number };
+export type ReadLimits = { rows: number; expanded: number; mergedPreambleRows?: number; addepar?: boolean };
 export const HISTORICAL_LIMITS: ReadLimits = { rows: 25000, expanded: 32 * 1024 * 1024 };
 function unzip(bytes: Uint8Array, limits: ReadLimits) {
   const files: Record<string, string> = Object.create(null);
@@ -150,6 +150,7 @@ function metadata(content: string, limits: ReadLimits) {
       if (!current) return;
       if (tag === "f") current.formula = (current.formula ?? "") + value;
       if (tag === "v") current.value = (current.value ?? "") + value;
+      if (tag === "t" && current.kind === "inlineStr") current.value = (current.value ?? "") + value;
     },
   );
   return cells;
@@ -161,6 +162,7 @@ export async function readBook(
   limits: ReadLimits = LIMITS,
 ): Promise<Book> {
   checkFile(filename, bytes.length);
+  if (limits.addepar && !/\.xlsx$/i.test(filename)) throw new Error("Elegí el XLSX mensual de Addepar.");
   if (/\.csv$/i.test(filename)) {
     let content: string;
     try {
@@ -255,6 +257,23 @@ export async function readBook(
     sheets.push({ name: a.name, cells: metadata(files[target], limits) });
   });
   if (!sheets.length) throw new Error("El libro no contiene hojas de datos.");
+  // Portfolio View usa textos inline y números OOXML. El lector general rechaza
+  // el ZIP de Addepar. Usar las celdas ya verificadas, sin ejecutar fórmulas.
+  if (limits.addepar) {
+    if (sheets.length !== 1 || sheets[0].name !== "Portfolio View")
+      throw new Error("Se requiere una única hoja Portfolio View.");
+    const rows: RawRow[] = [];
+    for (const [ref, cell] of sheets[0].cells) {
+      const { row, column } = coordinates(ref, limits);
+      if (cell.formula !== undefined || !["inlineStr", "n"].includes(cell.kind) || (cell.value?.length ?? 0) > LIMITS.cell)
+        throw new Error(`Fila ${row}: se requieren textos literales y números de Addepar, sin fórmulas.`);
+      while (rows.length < row) rows.push({ number: rows.length + 1, cells: [] });
+      const cells = rows[row - 1].cells;
+      while (cells.length < column) cells.push({ kind: "empty", value: null });
+      cells[column - 1] = cell;
+    }
+    return { sheets: [{ name: sheets[0].name, rows }] };
+  }
   let parsed;
   try {
     parsed = await readExcelFile(Buffer.from(bytes), {

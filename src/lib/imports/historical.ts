@@ -2,6 +2,7 @@ import { HEADERS, IMPORT_VALIDATION_VERSION, validateSourceReview, type SourceRe
 import { prepare, prepareHeaders, periodFromCells } from "./validate.ts";
 import { textSearchKey } from "../data/normalization.ts";
 import { identifierIssues } from "./identifiers.ts";
+import { addeparCustodian, addeparReport, type AddeparOptions } from "./addepar.ts";
 
 export type Custodian = { id: string; code: string; name?: string };
 export type ReferenceFile = {
@@ -14,6 +15,7 @@ export type HistoricalOptions = Omit<Options, "period"> & {
   multiCustodian?: boolean; headerRow?: number; excludedRows?: number[]; exclusionReason?: string;
   custodians?: Custodian[]; references?: ReferenceFile;
   sourceReview?: SourceReview;
+  addepar?: AddeparOptions;
 };
 export function historicalHeader(sheet: Book["sheets"][number], source: Options["source"], explicit = 0) {
   if (!Number.isInteger(explicit) || explicit < 0 || explicit > 100) throw new Error("Fila de encabezados inválida (1 a 100, o vacío para detectar).");
@@ -53,12 +55,16 @@ export function prepareHistorical(book: Book, options: HistoricalOptions) {
   if (options.source !== "aum" && !(options.multiCustodian && options.source === "revenue")) throw new Error("La historia admite AUM, o Revenue con varios custodios.");
   const sheet = book.sheets.find((s) => s.name === options.sheet);
   if (!sheet) throw new Error("Elegí una hoja existente.");
-  const header = options.multiCustodian ? historicalHeader(sheet, options.source, options.headerRow) : sheet.rows[0];
-  const headerReport = prepare({ sheets: [{ ...sheet, rows: [header] }] }, { ...options, period: "1900-01-01" });
+  const addepar = options.addepar;
+  if (addepar && (options.source !== "aum" || !options.multiCustodian || options.excludedRows?.length || !addepar.confirmed))
+    throw new Error("Confirmá los custodios de Addepar y conservá todas las filas del mes.");
+  const report = addepar ? addeparReport(book) : undefined;
+  const header = report?.header ?? (options.multiCustodian ? historicalHeader(sheet, options.source, options.headerRow) : sheet.rows[0]);
+  const headerReport = prepare({ sheets: [{ ...sheet, rows: [header] }] }, { ...options, period: "1900-01-01" }, undefined, !!addepar);
   const index = (name: string) => headerReport.headers.findIndex((h) => h.canonical === name);
   const value = (r: RawRow, name: string) => r.cells[index(name)]?.value ?? "";
   const errors = headerReport.errors.filter((e) => e.code !== "empty_file");
-  if (options.multiCustodian && options.source === "aum") {
+  if (options.multiCustodian && options.source === "aum" && !addepar) {
     if (!options.references) errors.push({ code: "references_required", message: "Adjuntá REF para identificar cada custodio de AUM." });
     else errors.push(...options.references.errors);
   }
@@ -75,17 +81,26 @@ export function prepareHistorical(book: Book, options: HistoricalOptions) {
     const key = JSON.stringify([p.holding, p.account]); references.set(key, [...(references.get(key) ?? []), p]);
   }
   let blankRows = 0;
-  for (const row of sheet.rows.filter((r) => r.number > header.number)) {
+  for (const row of report?.rows ?? sheet.rows.filter((r) => r.number > header.number)) {
     if (excluded.has(row.number)) continue;
     if (row.cells.every((c) => !c.value && c.formula === undefined)) { blankRows++; continue; }
-    const period = periodFromCells(row.cells[index(options.source === "aum" ? "mes" : "MES")] ?? { kind: "empty", value: null }, row.cells[index(options.source === "aum" ? "año" : "AÑO")] ?? { kind: "empty", value: null });
+    const period = report?.period ?? periodFromCells(row.cells[index(options.source === "aum" ? "mes" : "MES")] ?? { kind: "empty", value: null }, row.cells[index(options.source === "aum" ? "año" : "AÑO")] ?? { kind: "empty", value: null });
     if (period === null) {
       unroutable.push({ row, message: "Mes/año ausente o inválido; revisá la fila, no se descarta automáticamente." }); continue;
     }
     let custodian: Custodian = { id: options.custodianId, code: options.custodianCode };
     if (options.multiCustodian) {
       let code = value(row, "CUSTODIO");
-      if (options.source === "aum") {
+      if (addepar) {
+        code = addeparCustodian(row, addepar);
+        if (!code) {
+          const holding = value(row, "Holding Account Number");
+          const message = !holding.trim() || textSearchKey(holding) === "no holding account"
+            ? "Saldo sin cuenta identificada. Se necesita el desglose por cuenta y custodio."
+            : "Falta confirmar la institución o acreditar el custodio de la cuenta.";
+          unroutable.push({ row, message }); continue;
+        }
+      } else if (options.source === "aum") {
         const matches = references.get(JSON.stringify([value(row, "Holding Account Number"), value(row, "Account Number bd_REV")])) ?? [];
         const codes = new Set(matches.map((p) => textSearchKey(p.custodianCode)));
         if (codes.size !== 1) { unroutable.push({ row, message: "Par de cuentas sin custodio único en REF. No se une por nombre ni por un solo número." }); continue; }
@@ -101,7 +116,7 @@ export function prepareHistorical(book: Book, options: HistoricalOptions) {
   }
   const partitions = [...groups.values()].sort((a, b) => a.period.localeCompare(b.period) || a.custodian.id.localeCompare(b.custodian.id)).map(({ period, custodian, rows }) => ({
     period, custodianId: custodian.id, custodianCode: custodian.code,
-    report: prepare({ sheets: [{ ...sheet, rows: [header, ...rows] }] }, { ...options, period, custodianId: custodian.id, custodianCode: custodian.code }, sourceReview),
+    report: prepare({ sheets: [{ ...sheet, rows: [header, ...rows] }] }, { ...options, period, custodianId: custodian.id, custodianCode: custodian.code }, sourceReview, !!addepar),
   }));
   if (partitions.length > 1024 || partitions.some((p) => p.report.rows.length > 5000)) throw new Error("Máximo 1.024 alcances y 5.000 filas por mes/custodio. Dividí por alcances completos.");
   if (!partitions.length) errors.push({ code: "empty_history", message: "No hay alcances válidos. No se certifica ningún mes como cero." });
@@ -110,7 +125,8 @@ export function prepareHistorical(book: Book, options: HistoricalOptions) {
     validationVersion: IMPORT_VALIDATION_VERSION,
     exceptionSummary: summarizeExceptions(partitions),
     warnings: options.references?.warnings ?? [],
-    parserVersion: options.multiCustodian ? 3 : 2,
+    parserVersion: addepar ? 4 : options.multiCustodian ? 3 : 2,
+    ...(report ? { addepar: { period: report.period, total: report.total, reported: report.reported, sum: report.sum, rowCount: report.rows.length } } : {}),
     sheet: sheet.name, headerRow: header.number,
     preamble: sheet.rows.filter((r) => r.number < header.number),
     excludedRows: sheet.rows.filter((r) => excluded.has(r.number)), exclusionReason: options.exclusionReason ?? null,

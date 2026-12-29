@@ -37,7 +37,7 @@ async function getBook(
     bytes,
     batch.file_name_original,
     batch.parsing_conventions.options.delimiter,
-    batch.upload_id ? HISTORICAL_LIMITS : undefined,
+    batch.upload_id ? { ...HISTORICAL_LIMITS, addepar: batch.parsing_conventions.options.addepar === true } : undefined,
   );
 }
 export async function GET(
@@ -138,6 +138,8 @@ export async function POST(
       );
     if (batch.upload_id && (options.sheet !== uploaded.sheet || options.numericFormat !== uploaded.numericFormat))
       return reply({ error: "Hoja y formato históricos están fijados. Retomá desde la carga histórica." }, 409);
+    if (batch.parsing_conventions.options.addepar === true)
+      return reply({ error: "Continuá el archivo de Addepar desde Importación histórica." }, 409);
     const configuration = { ...options, parserVersion: batch.upload_id ? 2 : 1, validationVersion: IMPORT_VALIDATION_VERSION };
     const existing = batch.parsing_conventions.configuration;
     if (

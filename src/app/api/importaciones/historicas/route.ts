@@ -2,6 +2,7 @@ import { ImportValidationVersionError, UUID, requireCurrentValidation, validateO
 import { prepareHistorical, referencePairs, type HistoricalOptions } from "@/lib/imports/historical";
 import { checkFile, HISTORICAL_LIMITS, readBook, sha256 } from "@/lib/imports/read";
 import { boundedBody, importAccess, reply } from "@/lib/imports/server";
+import { addeparRouting, confirmRouting } from "@/lib/imports/addepar-routing";
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
@@ -23,6 +24,9 @@ export async function POST(request: Request) {
     checkFile(file.name, file.size);
     const raw = JSON.parse(String(form.get("options")));
     const multi = raw.multiCustodian === true;
+    const addepar = raw.addepar !== undefined;
+    if (addepar && (!multi || raw.source !== "aum" || !raw.addepar || raw.excludedRows?.length))
+      throw new Error("La carga de Addepar requiere AUM multicustodio sin exclusiones.");
     if (multi && raw.source !== "aum" && raw.source !== "revenue") throw new Error("Elegí AUM o Revenue.");
     const [{ data: available, error: custodianError }, { data: previous, error: previousError }] = await Promise.all([
       supabase.from("admin_custodians").select("id,code").eq("active", true).order("id"),
@@ -34,10 +38,11 @@ export async function POST(request: Request) {
     const custodians = multi && previous?.[0]?.options.multiCustodian ? previous[0].options.custodians : available;
     if (custodianError || !custodians?.length) throw new Error("Registrá los custodios en Configuración.");
     const validated = validateOptions({ ...raw, source: multi ? raw.source : "aum", period: "1900-01-01",
+      ...(addepar ? { sheet: "Portfolio View", numericFormat: "undefined", delimiter: "," } : {}),
       ...(multi ? { custodianId: custodians[0].id, custodianCode: custodians[0].code } : {}) });
     if (!custodians.some((c: { id: string; code: string }) => c.id === validated.custodianId && c.code === validated.custodianCode)) throw new Error("Custodio no disponible.");
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const book = await readBook(bytes, file.name, validated.delimiter, multi ? HISTORICAL_LIMITS : undefined);
+    const book = await readBook(bytes, file.name, validated.delimiter, multi ? { ...HISTORICAL_LIMITS, addepar } : undefined);
     if (!validated.sheet && book.sheets.length !== 1) throw new Error("El libro tiene varias hojas: indicá explícitamente cuál importar. Las restantes se registrarán como excluidas.");
     const options: HistoricalOptions = {
       source: validated.source, custodianId: validated.custodianId, custodianCode: validated.custodianCode,
@@ -51,8 +56,18 @@ export async function POST(request: Request) {
       Object.assign(options, { multiCustodian: true, headerRow: raw.headerRow ?? 0, excludedRows, exclusionReason: raw.exclusionReason ?? "", custodians });
       const sourceReview = validateSourceReview(raw.sourceReview);
       if (sourceReview) options.sourceReview = sourceReview;
-      if (options.source === "aum") {
-        const references = form.get("references");
+      if (addepar) {
+        if (previous?.[0]) {
+          if (!previous[0].options.addepar) throw new Error("La configuración del original no coincide.");
+          options.addepar = previous[0].options.addepar;
+        } else {
+          const preview = await addeparRouting(supabase, book, custodians, bytes);
+          if (raw.addepar.preview === true) return reply({ preview });
+          options.addepar = confirmRouting(preview, raw.addepar, custodians);
+        }
+      }
+      const references = form.get("references");
+      if (options.source === "aum" && (!addepar || (references instanceof File && references.size))) {
         if (!(references instanceof File) || !references.size) throw new Error("Adjuntá bd_REF para determinar los custodios de AUM.");
         checkFile(references.name, references.size);
         referenceBytes = new Uint8Array(await references.arrayBuffer());

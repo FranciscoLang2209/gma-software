@@ -302,6 +302,60 @@ export async function verifyImportWorkflow({ request, appOrigin, sql, asRole, ad
   };
   await multi("aum"); await multi("revenue");
   {
+    const endpoint = "/api/importaciones/historicas";
+    const rows = [
+      ["View Name:", "Acc AUMs"], ["Date Range:", "02-01-2032 to 02-29-2032"], ["Portfolio:", "All clients"],
+      ["Holding Account Number", "Financial institution ", "Value (USD)", "Top Level Holding Account"],
+      ["001", "SYNTHETIC ALPHA", { n: "100.1" }, ""],
+      ["001", "SYNTHETIC BETA", { n: "-0.1" }, ""],
+      ["009", "SYNTHETIC ALPHA", { n: "0.01" }, ""],
+      ["Total", "", { n: "100.01000000000002" }, ""],
+    ];
+    const uploadAddepar = async (sourceRows, withRef = false) => {
+      const id = randomUUID();
+      const file = new File([xlsx([{ name: "Portfolio View", rows: sourceRows }])], "SINTETICO-Addepar.xlsx");
+      const send = (addepar, admin = true) => {
+        const form = new FormData();
+        form.set("requestId", id); form.set("file", file);
+        form.set("options", JSON.stringify({ source: "aum", multiCustodian: true, numericFormat: "undefined", delimiter: ",", addepar }));
+        if (withRef) form.set("references", new File([csv("fa", [{ "ACC # Addepar": "009", ACCOUNT: "SYN-REV-009", Broker: custodians[0].code }])], "SINTETICO-REF.csv"));
+        return request(endpoint, admin, { method: "POST", headers: { Origin: appOrigin }, body: form });
+      };
+      assert.equal((await send({ preview: true }, false)).status, 403);
+      const { preview } = await json(await send({ preview: true }));
+      assert.equal(preview.period, "2032-02-01");
+      const institutions = preview.institutions.map(({ name }, i) => ({ name, code: custodians[i].code }));
+      assert.equal((await send({ hash: preview.hash, institutions, confirmed: false })).status, 400);
+      await json(await send({ hash: preview.hash, institutions, confirmed: true }));
+      const state = await json(await request(`${endpoint}/${id}`, true));
+      assert.equal(state.children.length, 2);
+      assert.equal(state.upload.manifest.addepar.sum, "100.01");
+      await json(await post(`${endpoint}/${id}`, { operation: "prepare", input: {} }));
+      return state;
+    };
+    const blocked = await uploadAddepar(rows.map((r, i) => i === 6 ? ["No Holding Account", "", r[2], ""] : r));
+    assert.equal(blocked.upload.manifest.unroutable.length, 1);
+    const resolveAddepar = (state, child) => post(`${endpoint}/${state.upload.id}`, { operation: "resolve",
+      input: { child_id: child.id, evidence: "Addepar sintético, custodio verificado", confirm_exact: true } });
+    assert.equal((await resolveAddepar(blocked, blocked.children[0])).status, 409);
+    assert.equal((await post(`${endpoint}/${blocked.upload.id}`, { operation: "review", input: { confirm_all: true } })).status, 409);
+    for (const withRef of [false, true]) {
+      const state = await uploadAddepar(rows, withRef);
+      for (const child of state.children) {
+        assert.equal((await json(await resolveAddepar(state, child))).done, true);
+        await review(child.id);
+      }
+      const path = `${endpoint}/${state.upload.id}`;
+      const ready = await json(await post(path, { operation: "review", input: { confirm_all: true } }));
+      await json(await post(path, { operation: "publish", input: { token: ready.upload.review.token } }));
+      const result = await json(await request("/api/consultas?desde=2032-02&hasta=2032-02"));
+      assert.equal(result.total.aum_usd, "100.01");
+      assert.equal(sql(asRole(adminSub, `select count(distinct account_id) from app_private.aum_current where period='2032-02-01'`)).trim(), "3");
+      assert.equal(sql(asRole(adminSub, `select count(*) from app_private.account_identifiers where source='revenue' and account_id in (select account_id from app_private.aum_current where period='2032-02-01')`)).trim(), withRef ? "1" : "0");
+    }
+    console.log("OK Addepar sintético: dos custodios, AUM sin REF, REF opcional, rechazo de saldo no identificado y cierre conciliado.");
+  }
+  {
     const id = randomUUID(), endpoint = "/api/importaciones/historicas";
     const options = { source: "revenue", multiCustodian: true, sheet: "SINTETICO", numericFormat: "dot", delimiter: ",",
       sourceReview: { missingRevenueAsUnknown: true, numericIdentifiersAsWritten: true, metadataErrorsAsWarnings: true, reason: "SINTETICO: literales acreditados y cobertura incompleta revisada" } };

@@ -64,11 +64,13 @@ export function periodFromCells(month: Cell, year: Cell) {
   return importPeriod(month.value ?? "", year.value ?? "");
 }
 
-export function prepare(book: Book, o: Options, sourceReview?: SourceReview): Report {
+export const ADDEPAR_HEADERS = ["Holding Account Number", "Financial institution", "Value (USD)", "Top Level Holding Account"] as const;
+
+export function prepare(book: Book, o: Options, sourceReview?: SourceReview, addepar = false): Report {
   const review = validateSourceReview(sourceReview);
   const sheet = book.sheets.find((s) => s.name === o.sheet);
   if (!sheet) throw new Error("Elegí una hoja existente.");
-  const expected = HEADERS[o.source];
+  const expected = addepar ? ADDEPAR_HEADERS : HEADERS[o.source];
   const { headers, errors } = prepareHeaders(sheet.rows[0], expected);
   const warnings: Issue[] = [issue("identifier_history", "Los ceros ya perdidos en un archivo de texto no pueden detectarse ni reconstruirse. Revisá los identificadores contra su fuente.")];
   const rows: PreparedRow[] = [];
@@ -151,7 +153,7 @@ export function prepare(book: Book, o: Options, sourceReview?: SourceReview): Re
     }
     const identifiers =
       o.source === "aum"
-        ? ["Holding Account Number", "Account Number bd_REV"]
+        ? addepar ? ["Holding Account Number"] : ["Holding Account Number", "Account Number bd_REV"]
         : o.source === "fa"
           ? ["ACC # Addepar", "ACCOUNT"]
           : ["ACCOUNT"];
@@ -165,7 +167,7 @@ export function prepare(book: Book, o: Options, sourceReview?: SourceReview): Re
     if (account?.trim()) accounts.add(account);
     if (o.source !== "fa") {
       const period = periodFromCells(get(o.source === "aum" ? "mes" : "MES"), get(o.source === "aum" ? "año" : "AÑO"));
-      if (period === null || period !== o.period)
+      if (!addepar && (period === null || period !== o.period))
         rowErrors.push(
           issue(
             "period_mismatch",

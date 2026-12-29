@@ -28,7 +28,7 @@ export async function prepareHistoricalBlocks(supabase: SupabaseClient, id: stri
       || sha256(new Uint8Array(await downloaded.data.arrayBuffer())) !== ref.fileHash)
       throw new Error("REF original sin confirmar. Conservá la carga y reintentá.");
   }
-  const book = await readBook(bytes, upload.file_name, upload.options.delimiter, HISTORICAL_LIMITS);
+  const book = await readBook(bytes, upload.file_name, upload.options.delimiter, { ...HISTORICAL_LIMITS, addepar: !!upload.options.addepar });
   const history = prepareHistorical(book, upload.options);
   const results = [];
   for (const child of children) {

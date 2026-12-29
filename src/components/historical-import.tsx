@@ -7,6 +7,8 @@ import { Select } from "./ui/select";
 import type { prepareHistorical, HistoricalOptions } from "@/lib/imports/historical";
 import type { PreparedRow } from "@/lib/imports/contracts";
 
+import type { AddeparPreview } from "@/lib/imports/addepar-routing";
+
 type Manifest = ReturnType<typeof prepareHistorical>["manifest"];
 type Detail = {
   upload: { id: string; file_name: string; status: string; options: HistoricalOptions; manifest: Manifest; review: { token: string } | null };
@@ -23,6 +25,8 @@ async function api(url: string, init?: RequestInit) {
 }
 export function HistoricalImport({ custodians, initialId = "", recent }: { custodians: { id: string; code: string; name: string }[]; initialId?: string; recent: { id: string; file_name: string; status: string; created_at: string }[] | null }) {
   const [source, setSource] = useState<"aum" | "revenue">("aum");
+  const [addepar, setAddepar] = useState(false);
+  const [preview, setPreview] = useState<AddeparPreview | null>(null);
   const [multiple, setMultiple] = useState(true);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [openId, setOpenId] = useState(initialId);
@@ -53,6 +57,8 @@ export function HistoricalImport({ custodians, initialId = "", recent }: { custo
         requestId.current ??= crypto.randomUUID();
         form.set("requestId", requestId.current);
         form.set("options", JSON.stringify({ source, custodianId: custodian?.id, custodianCode: custodian?.code,
+          ...(addepar ? { addepar: preview ? { hash: preview.hash, confirmed: form.get("confirmInstitutions") === "on",
+            institutions: preview.institutions.map(({ name }, i) => ({ name, code: form.get(`institution-${i}`) })) } : { preview: true } } : {}),
           ...(multiple ? { multiCustodian: true, headerRow: Number(form.get("headerRow") || 0), referenceSheet: form.get("referenceSheet"),
             excludedRows: String(form.get("excludedRows") || "").split(",").filter((n) => n.trim()).map(Number), exclusionReason: form.get("exclusionReason") } : {}),
           ...(multiple ? { sourceReview: { missingRevenueAsUnknown: form.get("missingRevenueAsUnknown") === "on",
@@ -61,6 +67,12 @@ export function HistoricalImport({ custodians, initialId = "", recent }: { custo
           sheet: form.get("sheet"), numericFormat: form.get("numericFormat"), delimiter: form.get("delimiter") }));
       }
       const data = await api("/api/importaciones/historicas", { method: "POST", body: form });
+      if (data.preview) {
+        setPreview(data.preview);
+        setDetail(null);
+        return;
+      }
+      if (!restore) setPreview(null);
       requestId.current = null; await load(data.id);
     });
   }
@@ -148,6 +160,7 @@ export function HistoricalImport({ custodians, initialId = "", recent }: { custo
     const link = document.createElement("a"); link.href = href; link.download = `errores-historicos-${detail.upload.id}.json`; link.click(); URL.revokeObjectURL(href);
   }
   const manifest = detail?.upload.manifest;
+  const isAddepar = !!detail?.upload.options.addepar;
   const totalRows = manifest?.partitions.reduce((n, p) => n + p.summary.rowCount, 0) ?? 0;
   const processed = detail?.children.reduce((n, c) => n + c.processed, 0) ?? 0;
   const blocked = !!manifest && (manifest.errors.length > 0 || manifest.unroutable.length > 0 || manifest.partitions.some((p) => p.summary.blockingErrors > 0));
@@ -164,20 +177,24 @@ export function HistoricalImport({ custodians, initialId = "", recent }: { custo
       {!recent.length && <p>Sin archivos históricos registrados.</p>}
     </>}
     <p>Archivo → Análisis → Períodos detectados → Validación → Correspondencias → Comparación → Publicación → Resultado.</p>
-    <p>Cargá el archivo completo con todos sus custodios y meses. Para AUM adjuntá también REF: se verifica el par de números de cuenta y se toma su Broker. Revenue usa CUSTODIO de cada fila. No se crean asignaciones comerciales ni se rellenan meses ausentes.</p>
+    <p>Cargá el archivo completo con todos sus custodios y meses. Para bd_AUM adjuntá REF. En Addepar revisá los custodios por institución y adjuntá REF si está disponible. Revenue usa CUSTODIO de cada fila. No se crean asignaciones comerciales ni se rellenan meses ausentes.</p>
     <p>Hasta 2 MiB por archivo, 25.000 filas de hoja (incluye encabezados), 32 MiB descomprimidos y 1.024 alcances mes/custodio. Máximo 5.000 filas por alcance. Cada archivo financiero se revisa y publica como una unidad.</p>
     {!custodians.length && <p role="alert">Primero registrá los custodios en <Link href="/configuracion?entidad=custodians">Configuración</Link>.</p>}
     <form className="import-form" onSubmit={(e) => void upload(e)} onChange={() => { requestId.current = null; }}>
-      <label>Fuente<Select name="source" value={source} disabled={busy} onChange={(e) => { requestId.current = null; setSource(e.target.value as "aum" | "revenue"); if (e.target.value === "revenue") setMultiple(true); }}><option value="aum">AUM</option><option value="revenue">Revenue (REV)</option></Select></label>
-      <label><input type="checkbox" checked={multiple} disabled={busy || source === "revenue"} onChange={(e) => setMultiple(e.target.checked)} /> El archivo contiene varios custodios</label>
+      <label>Fuente<Select name="source" value={addepar ? "addepar" : source} disabled={busy} onChange={(e) => {
+        requestId.current = null; setPreview(null); setAddepar(e.target.value === "addepar");
+        setSource(e.target.value === "revenue" ? "revenue" : "aum");
+        if (e.target.value !== "aum") setMultiple(true);
+      }}><option value="aum">AUM</option><option value="addepar">AUM mensual de Addepar</option><option value="revenue">Revenue (REV)</option></Select></label>
+      <label><input type="checkbox" checked={multiple} disabled={busy || source === "revenue" || addepar} onChange={(e) => setMultiple(e.target.checked)} /> El archivo contiene varios custodios</label>
       {!multiple && <label>Custodio<Select name="custodian" required disabled={busy}><option value="">Elegí custodio</option>{custodians.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.code})</option>)}</Select></label>}
-      <label>Hoja XLSX (vacío si hay una sola)<input name="sheet" maxLength={100} disabled={busy} /></label>
-      {multiple && <label>Fila de encabezados (vacío para detectar)<input type="number" min="1" max="100" name="headerRow" disabled={busy} /></label>}
+      {!addepar && <label>Hoja XLSX (vacío si hay una sola)<input name="sheet" maxLength={100} disabled={busy} /></label>}
+      {multiple && !addepar && <label>Fila de encabezados (vacío para detectar)<input type="number" min="1" max="100" name="headerRow" disabled={busy} /></label>}
       {multiple && source === "aum" && <>
-        <label>Archivo REF de correspondencias<input type="file" name="references" accept=".xlsx,.csv" required disabled={busy} /></label>
+        <label>Archivo REF de correspondencias{addepar && " (opcional)"}<input type="file" name="references" accept=".xlsx,.csv" required={!addepar} disabled={busy} /></label>
         <label>Hoja REF (vacío si hay una sola)<input name="referenceSheet" maxLength={100} disabled={busy} /></label>
       </>}
-      {multiple && <details><summary>Anotaciones o subtotales que no son datos</summary>
+      {multiple && !addepar && <details><summary>Anotaciones o subtotales que no son datos</summary>
         <p>Primero analizá el archivo. Si hay anotaciones sin cuenta, período ni importe, podés volver a cargarlo indicando sus filas y el motivo. No se permite excluir movimientos o fotos financieras.</p>
         <label>Filas a excluir, separadas por coma<input name="excludedRows" maxLength={1000} placeholder="Ej.: 200, 201" disabled={busy} /></label>
         <label>Motivo de exclusión<textarea name="exclusionReason" maxLength={2000} disabled={busy} /></label>
@@ -191,11 +208,23 @@ export function HistoricalImport({ custodians, initialId = "", recent }: { custo
         </>}
         <label>Motivo de las decisiones<textarea name="reviewReason" maxLength={2000} disabled={busy} /></label>
       </details>}
-      <label>Formato de importes<Select name="numericFormat" defaultValue="undefined" disabled={busy}><option value="undefined">Sin definir</option><option value="dot">1,234.56 — punto decimal</option><option value="comma">1.234,56 — coma decimal</option></Select></label>
-      <label>Delimitador CSV<Select name="delimiter" defaultValue="," disabled={busy}><option value=",">Coma</option><option value=";">Punto y coma</option><option value={"\t"}>Tabulación</option></Select></label>
-      <label>Original XLSX sin macros o CSV UTF-8<input name="file" type="file" accept=".xlsx,.csv" required disabled={busy} /></label>
-      {multiple && source === "aum" && <label><input type="checkbox" required disabled={busy} /> Revisé REF: Broker identifica al custodio y los pares ACC # Addepar / ACCOUNT corresponden a las referencias de AUM. No autorizo asignaciones comerciales históricas con este archivo.</label>}
-      <Button disabled={busy || !custodians.length}>Analizar y guardar original</Button>
+      {!addepar && <label>Formato de importes<Select name="numericFormat" defaultValue="undefined" disabled={busy}><option value="undefined">Sin definir</option><option value="dot">1,234.56 — punto decimal</option><option value="comma">1.234,56 — coma decimal</option></Select></label>}
+      {!addepar && <label>Delimitador CSV<Select name="delimiter" defaultValue="," disabled={busy}><option value=",">Coma</option><option value=";">Punto y coma</option><option value={"\t"}>Tabulación</option></Select></label>}
+      <label>{addepar ? "Excel de Addepar · Portfolio View" : "Original XLSX sin macros o CSV UTF-8"}<input key={addepar ? "addepar" : "original"} name="file" type="file" accept={addepar ? ".xlsx" : ".xlsx,.csv"} onChange={() => setPreview(null)} required disabled={busy} /></label>
+      {multiple && !addepar && source === "aum" && <label><input type="checkbox" required disabled={busy} /> Revisé REF: Broker identifica al custodio y los pares ACC # Addepar / ACCOUNT corresponden a las referencias de AUM. No autorizo asignaciones comerciales históricas con este archivo.</label>}
+      {addepar && preview && <section aria-label="Custodios de Addepar">
+        <h3>Revisá los custodios de {preview.period.slice(0, 7)}</h3>
+        <p>Saldo del archivo USD {exact(preview.total)}. Confirmá cada institución. Las propuestas se basan en cuentas verificadas y cargas anteriores.</p>
+        {preview.institutions.map(({ name, count, code }, i) => <label key={name}>{name} · {count} filas
+          <Select aria-label={name} name={`institution-${i}`} required defaultValue={code} disabled={busy}>
+            <option value="">Elegí custodio</option>
+            {custodians.map(c => <option value={c.code} key={c.id}>{c.code} · {c.name}</option>)}
+          </Select></label>)}
+        {!!preview.withoutInstitution.length && <p>Sin institución, con identidad acreditada en AUM: {preview.withoutInstitution.map(item => `${item.holding} · ${item.code}`).join(", ")}.</p>}
+        {!!preview.unresolved.length && <p role="alert">Falta identificar la cuenta o el custodio de {preview.unresolved.length} filas ({preview.unresolved.map(r => `fila ${r.row} · USD ${exact(r.amount)}`).join(", ")}). Corregí el original antes de publicar el mes.</p>}
+        <label><input type="checkbox" required name="confirmInstitutions" disabled={busy} /> Confirmo los custodios por institución y las cuentas acreditadas. Si adjunté REF, confirmo sus pares y custodios.</label>
+      </section>}
+      <Button disabled={busy || !custodians.length}>{addepar && !preview ? "Analizar instituciones" : "Analizar y guardar original"}</Button>
     </form>
     <form className="import-form" onSubmit={(e) => { e.preventDefault(); void run(async () => { await load(openId); }); }}>
       <label>Retomar carga por UUID<input value={openId} onChange={(e) => setOpenId(e.target.value)} required disabled={busy} /></label>
@@ -216,6 +245,10 @@ export function HistoricalImport({ custodians, initialId = "", recent }: { custo
         </form>
       </details>}
       <p>Hoja incluida: {manifest.sheet}. Encabezados en fila {manifest.headerRow ?? 1}. Filas excluidas con motivo: {manifest.excludedRows?.length ?? 0}. Hojas excluidas: {manifest.excludedSheets.join(", ") || "ninguna"}. Filas vacías: {manifest.blankRows}. Filas sin alcance válido: {manifest.unroutable.length}.</p>
+      {manifest.addepar && <p>Addepar · {manifest.addepar.period.slice(0, 7)} · {manifest.addepar.rowCount} filas. Saldo USD {exact(manifest.addepar.sum)}. Total de control en fila {manifest.addepar.total.number}, conciliado al centavo.</p>}
+      {detail.upload.options.addepar && <details><summary>Instituciones y custodios confirmados</summary>
+        <ul>{detail.upload.options.addepar.institutions.map(item => <li key={item.name}>{item.name} → {item.code}</li>)}</ul>
+      </details>}
       {manifest.errors.map((e, i) => <p role="alert" key={i}>{e.row && `Fila ${e.row} · `}{e.column && `${e.column}: `}{e.message}</p>)}
       {!!manifest.warnings?.length && <details><summary>Advertencias del REF ({manifest.warnings.length})</summary>
         <ul>{manifest.warnings.map((e, i) => <li key={i}>Fila {e.row} · {e.column}: {e.message}</li>)}</ul>
@@ -226,7 +259,7 @@ export function HistoricalImport({ custodians, initialId = "", recent }: { custo
       </details>}
       {manifest.exceptionSummary && <section aria-label="Resumen de excepciones">
         <h3>Errores y advertencias agrupados</h3>
-        <p>Importes conocidos: {manifest.partitions.reduce((n, p) => n + p.summary.valueCount, 0)} / {totalRows} movimientos. Importes N/D: {manifest.partitions.reduce((n, p) => n + p.summary.missingValues, 0)}. La suma de importes conocidos no representa un total completo si hay faltantes.</p>
+        <p>Importes conocidos: {manifest.partitions.reduce((n, p) => n + p.summary.valueCount, 0)} / {totalRows} {detail.upload.options.source === "aum" ? "saldos" : "movimientos"}. Importes N/D: {manifest.partitions.reduce((n, p) => n + p.summary.missingValues, 0)}. La suma de importes conocidos no representa un total completo si hay faltantes.</p>
         {manifest.sourceReview && <p>Decisiones de esta carga: {manifest.sourceReview.reason || "Sin excepciones autorizadas."}</p>}
         <ul>{manifest.exceptionSummary.map((e) => <li key={`${e.severity}/${e.code}/${e.column}`}>
           {e.severity === "error" ? "Bloqueante" : "Advertencia"}: {e.column || "Fila"} · {e.count} incidencias · {e.accounts} cuentas por custodio. {e.message} Primeras filas: {e.rows.join(", ")}.
@@ -235,14 +268,14 @@ export function HistoricalImport({ custodians, initialId = "", recent }: { custo
       {blocked && <p role="alert">Hay errores bloqueantes. Ningún período se publicará parcialmente. Revisá el resumen y volvé a analizar con decisiones explícitas o con una copia corregida del original.</p>}
       <p role="status">Preparación persistida: {processed} / {totalRows} filas · {detail.children.length} alcances mes/custodio detectados.</p>
       <progress value={processed} max={Math.max(totalRows, 1)} aria-label="Filas preparadas" />
-      {(detail.upload.options.source === "revenue" || !!detail.upload.options.references) && detail.upload.status === "preparing" && !blocked
+      {(detail.upload.options.source === "revenue" || !!detail.upload.options.references || isAddepar) && detail.upload.status === "preparing" && !blocked
         && detail.children.every((c) => ["needs_resolution", "ready"].includes(c.status)) && <section aria-label="Correspondencias por bloques">
-        <h3>Resolver y conciliar {detail.upload.options.source === "aum" ? "AUM con REF" : "Revenue"} por bloques</h3>
-        <p>{detail.upload.options.source === "aum" ? "REF acredita el par literal Holding Account Number / Account Number bd_REV y su custodio. Se reutiliza la cuenta REV exacta o se crea una cuenta sólo AUM si no existe; se registran sus equivalencias con evidencia. Un par ambiguo o UUID contradictorio detiene el bloque. No se suman fotos duplicadas ni se asignan comerciales." : "Se reutiliza o crea una cuenta UUID por ACCOUNT exacto y custodio dentro de Revenue. Se conservan ceros y filas repetidas. Cuentas sin REF permanecen como sólo Revenue; no se vinculan AUM, clientes ni comerciales por nombre."}</p>
+        <h3>Resolver y conciliar {detail.upload.options.source === "aum" ? isAddepar ? "AUM de Addepar" : "AUM con REF" : "Revenue"} por bloques</h3>
+        <p>{detail.upload.options.source === "aum" ? isAddepar ? "Se reutiliza la cuenta exacta de AUM en el custodio. Sin un par REF acreditado, las cuentas nuevas quedan solo en AUM." : "REF acredita el par literal Holding Account Number / Account Number bd_REV y su custodio. Se reutiliza la cuenta REV exacta o se crea una cuenta sólo AUM si no existe; se registran sus equivalencias con evidencia. Un par ambiguo o UUID contradictorio detiene el bloque. No se suman fotos duplicadas ni se asignan comerciales." : "Se reutiliza o crea una cuenta UUID por ACCOUNT exacto y custodio dentro de Revenue. Se conservan ceros y filas repetidas. Cuentas sin REF permanecen como sólo Revenue; no se vinculan AUM, clientes ni comerciales por nombre."}</p>
         <form className="import-form" onSubmit={(e) => void resolveAccounts(e)}>
           <label>Evidencia para las correspondencias<textarea name="evidence" required minLength={10} maxLength={detail.upload.options.source === "aum" ? 1500 : 2000} disabled={busy} /></label>
-          <label><input type="checkbox" required disabled={busy} /> {detail.upload.options.source === "aum" ? "Confirmo los pares literales y custodios de este REF, y la equivalencia acreditada entre Account Number bd_REV y ACCOUNT de Revenue. No autorizo uniones por nombre ni historia comercial." : "Confirmo la identidad por ACCOUNT exacto y custodio de este REV, sin inferir equivalencias entre fuentes."}</label>
-          <Button disabled={busy}>{detail.upload.options.source === "aum" ? "Resolver cuentas con REF" : "Resolver cuentas exactas"}</Button>
+          <label><input type="checkbox" required disabled={busy} /> {detail.upload.options.source === "aum" ? isAddepar ? "Confirmo la cuenta de Addepar y su custodio. Solo autorizo vincular Revenue con un par REF acreditado." : "Confirmo los pares literales y custodios de este REF, y la equivalencia acreditada entre Account Number bd_REV y ACCOUNT de Revenue. No autorizo uniones por nombre ni historia comercial." : "Confirmo la identidad por ACCOUNT exacto y custodio de este REV, sin inferir equivalencias entre fuentes."}</label>
+          <Button disabled={busy}>{detail.upload.options.source === "aum" ? isAddepar ? "Resolver cuentas de Addepar" : "Resolver cuentas con REF" : "Resolver cuentas exactas"}</Button>
         </form>
         <form className="import-form" onSubmit={(e) => void reconcileScopes(e)}>
           <label><input type="checkbox" required disabled={busy} /> Revisé todos los alcances mes/custodio del archivo, sus importes conocidos, faltantes y omisiones para conciliarlos.</label>
