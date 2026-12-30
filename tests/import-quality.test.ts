@@ -81,6 +81,7 @@ test("calidad: resumen sin excepciones explícitas conserva Revenue idéntico y 
   assert.equal(report.total, "0.15");
   assert.equal(report.distinctAccounts, 2);
   assert.equal(report.rows[0].original_cells["4"], " 001 ");
+  assert.deepEqual(summary.issues.find(i => i.code === "identifier_variant")?.rows, [2, 3, 4]);
   const warning = summary.issues.find(i => i.code === "identifier_format_review")!;
   assert.equal(warning.count, 2); assert.deepEqual(warning.rows, [2, 3]);
   const history = prepareHistorical(book, { ...opts, multiCustodian: true, custodians: [{ id: options.custodianId, code: options.custodianCode }] });

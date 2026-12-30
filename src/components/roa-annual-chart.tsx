@@ -15,7 +15,7 @@ export function AnnualRoaCharts({ report }: { report: AnnualReport }) {
   const [view, setView] = useState<keyof typeof views>("monthly");
   const [measure, setMeasure] = useState<keyof typeof comparisonMeasures>("roa_percent");
   const quarters = reportQuarters(report);
-  const hasBrokerage = report.filters.service?.length === 1 && report.filters.service[0] === "Brokerage";
+  const hasBrokerage = report.services?.length === 1 && report.services[0].key === "Brokerage";
   const advisory = report.services?.find(s => s.key === "Advisory");
   const data = quarters.map(q => {
     const m = report.total.quarters[q - 1], value = displayedMetric(m);
@@ -28,9 +28,9 @@ export function AnnualRoaCharts({ report }: { report: AnnualReport }) {
       status: metricStatus(m), color: value.color };
   });
   const monthly = report.monthly?.map(m => ({ label: m.period.slice(5, 7), value: m.aum_usd })) ?? [];
-  const comparison = report.rows.map(row => {
+  const comparison = (report.group_by === "total" ? report.services ?? [] : report.rows).map(row => {
     const m = report.filters.quarter ? row.quarters[report.filters.quarter - 1] : row.annual;
-    return { label: row.label, value: displayedMetric(m)[measure], status: metricStatus(m) };
+    return { key: row.key, label: row.key === "sin_clasificar" ? "Sin clasificar" : row.label, value: displayedMetric(m)[measure], status: metricStatus(m) };
   });
   const comparisonIsPercent = view === "comparison" && measure === "roa_percent";
   const series = (view === "monthly" ? monthly : view === "comparison" ? comparison : data).map(p => ({ ...p, position: pixel(p.value) }));
@@ -68,8 +68,8 @@ export function AnnualRoaCharts({ report }: { report: AnnualReport }) {
         }} />
         <Bar name={comparisonIsPercent ? "ROA anualizado" : "USD"} dataKey="position" fill="#204c6b" maxBarSize={64} isAnimationActive={false} />
       </ComposedChart></ResponsiveContainer></div> : <p className="annual-chart-empty">Esta selección no tiene valores para el gráfico. <a href="#meses">Revisar cobertura</a></p>}
-      {view === "comparison" ? <><p className="roa-quarter-caption">{comparisonIsPercent ? "%" : "USD"} · entidades de la página actual · {report.rows.length} de {report.row_count}.</p>
-        <ul className="annual-comparison-list">{comparison.map((row, index) => <li key={report.rows[index].key}>{row.label} · {comparisonIsPercent ? `${percent(row.value)} · ${row.status}` : usd(row.value)}</li>)}</ul>
+      {view === "comparison" ? <><p className="roa-quarter-caption">{comparisonIsPercent ? "%" : "USD"} · {report.group_by === "total" ? "Por servicio" : `Entidades de la página actual · ${report.rows.length} de ${report.row_count}`}</p>
+        <ul className="annual-comparison-list">{comparison.map(row => <li key={row.key}>{row.label} · {comparisonIsPercent ? `${percent(row.value)} · ${row.status}` : usd(row.value)}</li>)}</ul>
       </> : <p className="roa-quarter-caption">USD · valores publicados del universo filtrado.</p>}
     </section>
   </div>;

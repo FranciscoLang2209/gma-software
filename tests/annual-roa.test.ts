@@ -52,7 +52,7 @@ test("XLSX: matriz, cuatro trimestres, totales, formatos, colores, cobertura y d
   assert.match(sheet, /state="frozen"/); assert.match(sheet, /B2:E2/); assert.match(sheet, /mergeCells count="5"/);
   assert.match(sheet, /s="7"><v>0.005<\/v>/); assert.match(sheet, /t="inlineStr".*?=Cliente/); assert.ok(!sheet.includes("<f>"));
   assert.match(styles, /0.00%/); assert.match(styles, /FFFFE2E2|FFFEE2E2/);
-  assert.match(strFromU8(files["xl/worksheets/sheet2.xml"]), /Datos incompletos/);
+  assert.match(strFromU8(files["xl/worksheets/sheet2.xml"]), /Sin base comparable/);
   const exact = await readSheet(buffer, "Decimales exactos");
   assert.equal(exact[1][2], report.rows[0].quarters[0].aum_average_usd); assert.equal(exact[1][4], "0.5");
   const matrix = await readSheet(buffer, "Rentabilidad");
@@ -106,7 +106,7 @@ test("Matriz Excel: ROA parcial, desvío sobre base con tasa y ceros numéricos"
   entity.quarters[0] = {
     ...entity.quarters[0], status: "incomplete", aum_average_usd: null, observed_aum_average_usd: "200000",
     revenue_usd: "500", roa_percent: null, fee_percent: null, difference_bps: null,
-    matched_roa: base, matched_fee: { ...base, accounts: 1, aum_average_usd: "50000", revenue_usd: "75",
+    has_negative_aum: true, matched_roa: { ...base, observed_aum_coverage_percent: null }, matched_fee: { ...base, accounts: 1, aum_average_usd: "50000", revenue_usd: "75",
       roa_percent: "0.6", fee_percent: "0.58", difference_bps: "2", color: "green", classification: "En objetivo" },
   };
   const bytes = Buffer.from(buildAnnualWorkbook(report, true));
@@ -115,6 +115,8 @@ test("Matriz Excel: ROA parcial, desvío sobre base con tasa y ceros numéricos"
   assert.match(summary, /<f>.*?V2\/T2\)<\/f><v>0.005<\/v>/);
   assert.match(summary, /<f>.*?U2\*4\)<\/f><v>500<\/v>/);
   assert.match(summary, /<f>.*?\(W2-H2\)\*10000.*?<\/f><v>2<\/v>/);
+  const coverage = await readSheet(bytes, "Cobertura y método");
+  assert.ok(coverage.some(row => row[0] === "Cobertura de AUM" && String(row[1]).includes("saldos negativos")));
   const [, partial, zero, missing] = await readSheet(bytes, "Por cuenta y trimestre");
   assert.deepEqual(partial.slice(4, 9), [200000, 500, 0.005, 0.0058, 2]);
   assert.deepEqual(partial.slice(19, 28), [100000, 125, 500, 0.006, "Parcial", 2, 3, "100000", "125"]);

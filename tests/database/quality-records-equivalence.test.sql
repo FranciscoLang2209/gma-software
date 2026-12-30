@@ -28,10 +28,15 @@ values('10000000-0000-0000-0000-000000000001','revenue','ACCOUNT','000cand',auth
 insert into app_private.master_publications(id,input,result,created_by)
 select gen_random_uuid(),input,'{"rows":[{"row":3,"account_id":"20000000-0000-0000-0000-000000000001"},{"row":3,"account_id":"20000000-0000-0000-0000-000000000002"}]}'::jsonb,auth.uid()
 from app_private.master_publications limit 1;
+-- Los controles nuevos se comprueban por separado; comparar los campos previos sin esos códigos.
+with previous_shape as (
+ select to_jsonb(q)||jsonb_build_object('codes',array_remove(array_remove(array_remove(q.codes,'missing_service'),'negative_aum'),'duplicate_aum')) record
+ from app_private.quality_records q
+)
 select pg_temp.assert_true(not exists(
- (select to_jsonb(q) from app_private.quality_records_before q except all select to_jsonb(q) from app_private.quality_records q)
+ (select to_jsonb(q) from app_private.quality_records_before q except all select record from previous_shape)
  union all
- (select to_jsonb(q) from app_private.quality_records q except all select to_jsonb(q) from app_private.quality_records_before q)
+ (select record from previous_shape except all select to_jsonb(q) from app_private.quality_records_before q)
 ),'diagnósticos idénticos: campos, duplicados, aliases pendientes/nulos, Master y padres sin hijos');
 rollback;
 \o

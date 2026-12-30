@@ -1,8 +1,9 @@
 import Link from "next/link";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { usdRounded } from "@/lib/queries/presentation";
 import { EmptyState } from "./empty-state";
 import {
-  ANNUAL_FILTERS, FILTER_LABELS, ROA_EXCLUSIONS_XLSX, accountCoverage, annualHref, roaPeriodLabel,
+  ANNUAL_FILTERS, FILTER_LABELS, serviceLabel, ROA_EXCLUSIONS_XLSX, accountCoverage, annualHref, roaPeriodLabel,
   type AnnualParameters,
 } from "@/lib/roa/annual/contracts";
 import { queryAnnualRoaExclusions } from "@/lib/roa/annual/server";
@@ -43,6 +44,7 @@ export async function AnnualRoaExclusionsScreen({ params, parameters, supabase }
     <div className="annual-toolbar">
       <div>
         <h2>Cuentas fuera de la base de ROA</h2>
+        <p>El Revenue conocido de estas cuentas sigue en el consolidado.</p>
         <p>{period}{report.row_count > 0 && ` · ${report.row_count} ${report.filters.quarter ? report.row_count === 1 ? "cuenta" : "cuentas" : report.row_count === 1 ? "registro trimestral" : "registros trimestrales"}`}</p>
       </div>
       {report.row_count > 0 && <a className="annual-export" href={download}>Descargar exclusiones en Excel</a>}
@@ -56,13 +58,14 @@ export async function AnnualRoaExclusionsScreen({ params, parameters, supabase }
         report.row_count ? "Volvé a la primera página para ver las cuentas." : "La selección actual no contiene exclusiones de la base comparable."}
     </EmptyState> : <div className="table-scroll" role="region" aria-label="Exclusiones del ROA" tabIndex={0}>
       <table className="data-table">
-        <thead><tr><th scope="col">Cuenta</th><th scope="col">Trimestre</th><th scope="col">Motivos de exclusión</th></tr></thead>
+        <thead><tr><th scope="col">Cuenta</th><th scope="col">Trimestre</th><th scope="col">Revenue conocido</th><th scope="col">Motivos de exclusión</th></tr></thead>
         <tbody>{report.rows.map(row => {
           const from = String(row.q * 3 - 2).padStart(2, "0");
           const to = String(row.q * 3).padStart(2, "0");
           return <tr key={`${row.account_id}/${row.q}`}>
-            <th scope="row"><Link href={`/cuentas/${row.account_id}?desde=${report.year}-${from}&hasta=${report.year}-${to}`}>{row.label}</Link></th>
+            <th scope="row"><Link href={`/cuentas/${row.account_id}?desde=${report.year}-${from}&hasta=${report.year}-${to}`}>{row.label}</Link><small>{serviceLabel(row.service)}</small></th>
             <td>Q{row.q} {report.year}</td>
+            <td className="money">{usdRounded(row.revenue_usd)}</td>
             <td><ul>{accountCoverage(row).roa.map(reason => <li key={reason}>{reason}</li>)}</ul></td>
           </tr>;
         })}</tbody>

@@ -25,7 +25,7 @@ returns uuid language plpgsql stable security invoker set search_path='' as $$
 begin raise exception 'ROA debe resolver asignaciones por conjuntos'; end $$;
 set local role authenticated;
 select public.quarterly_roa_report(2026,1,account=>'20000000-0000-0000-0000-000000000001') a \gset
-select pg_temp.assert_true(:'a'::jsonb->'total' @> '{"aum_known_sum_usd":"360000","revenue_quarter_usd":"150","revenue_rows":4,"classification":"OK","calculation_status":"calculable"}','fotos no multiplicadas por dos ingresos idénticos/aliases');
+select pg_temp.assert_true(:'a'::jsonb->'total' @> '{"aum_known_sum_usd":"360000","revenue_quarter_usd":"150","revenue_rows":4,"classification":null,"calculation_status":"calculable"}','fotos no multiplicadas por dos ingresos idénticos/aliases');
 select pg_temp.assert_true((:'a'::jsonb->'total'->>'aum_average_usd')::numeric=120000 and (:'a'::jsonb->'total'->>'roa_percent')::numeric=0.5,'fórmula trimestral');
 select pg_temp.assert_true(jsonb_array_length(:'a'::jsonb->'months')=3 and :'a'::jsonb->>'assessment_basis'='observed_only_provisional','tres meses y falta de validación económica explícita');
 select pg_temp.assert_true(public.quarterly_roa_report(2026,1)->'total'->>'calculation_status'='incomplete','faltantes conservados en global');
@@ -37,7 +37,7 @@ select pg_temp.assert_true(public.quarterly_roa_report(2025,1)->'total' @> '{"ca
 select pg_temp.assert_true(public.quarterly_roa_report(9998,4,account=>'20000000-0000-0000-0000-000000000001')->'period'->>'closed'='false','trimestre futuro no cerrado');
 select pg_temp.assert_true(public.quarterly_roa_report(2026,1,custodian=>'10000000-0000-0000-0000-000000000002',account=>'20000000-0000-0000-0000-000000000001')->>'row_count'='0','filtros contradictorios AND');
 select public.quarterly_roa_report(2026,1,custodian=>'10000000-0000-0000-0000-000000000001',team=>'50000000-0000-0000-0000-000000000001',advisor=>'30000000-0000-0000-0000-000000000001',client=>'40000000-0000-0000-0000-000000000001',account=>'20000000-0000-0000-0000-000000000001',service_filter=>'Advisory') filtered \gset
-select pg_temp.assert_true((:'filtered'::jsonb->'total'->>'aum_known_sum_usd')::numeric=100000 and (:'filtered'::jsonb->'total'->>'aum_average_usd')::numeric=100000::numeric/3 and :'filtered'::jsonb->'total'->>'revenue_quarter_usd'='50','todos los filtros, equipo histórico y divisor tres');
+select pg_temp.assert_true((:'filtered'::jsonb->'total'->>'aum_known_sum_usd')::numeric=100000 and (:'filtered'::jsonb->'total'->>'observed_aum_average_usd')::numeric=100000 and :'filtered'::jsonb->'total'->>'aum_average_usd' is null and :'filtered'::jsonb->'total'->>'roa_percent' is null and :'filtered'::jsonb->'total'->>'revenue_quarter_usd'='50','equipo histórico con un mes: promedio observado sin imputar dos ceros ni anualizar');
 select pg_temp.assert_true(:'filtered'::jsonb->'total'->>'missing_aum_account_months'='0','mes fuera de equipo no es snapshot faltante');
 select pg_temp.assert_true(public.quarterly_roa_report(2026,1,team=>'50000000-0000-0000-0000-000000000002',account=>'20000000-0000-0000-0000-000000000001')->'total'->>'revenue_quarter_usd'='40','equipo febrero y no marzo');
 select pg_temp.assert_true(public.quarterly_roa_report(2026,1,service_filter=>'Advisory')->'service_coverage_before_filter'->>'unclassified_accounts'='4','sin clasificar visible antes del filtro');
@@ -133,9 +133,10 @@ end $$;
 set local role authenticated;
 select pg_temp.assert_true((public.quarterly_roa_report(2024,1,service_filter=>'Advisory')->'total'->>'roa_percent')::numeric=0.19,'global no promedia ROA 1% y 0.1%');
 reset role;
+update app_private.accounts set service='Brokerage' where id='20000000-0000-0000-0000-000000000001';
 select pg_temp.seed('revenue','2024-01-01',1,'[[1,"100"],[2,"0"]]');
 set local role authenticated;
-select pg_temp.assert_true(public.quarterly_roa_report(2024,1,account=>'20000000-0000-0000-0000-000000000001')->'total'->>'classification'='OK','0.40 inclusivo');
+select pg_temp.assert_true(public.quarterly_roa_report(2024,1,account=>'20000000-0000-0000-0000-000000000001')->'total'->>'classification'='Correcto','0.40 inclusivo');
 reset role;
 select pg_temp.seed('revenue','2024-01-01',1,'[[1,"99.9999999999999999999999999"],[2,"0"]]');
 set local role authenticated;
@@ -143,19 +144,19 @@ select pg_temp.assert_true(public.quarterly_roa_report(2024,1,account=>'20000000
 reset role;
 select pg_temp.seed('revenue','2024-01-01',1,'[[1,"100.0000000000000000000000001"],[2,"0"]]');
 set local role authenticated;
-select pg_temp.assert_true(public.quarterly_roa_report(2024,1,account=>'20000000-0000-0000-0000-000000000001')->'total'->>'classification'='OK','justo encima de 0.40');
+select pg_temp.assert_true(public.quarterly_roa_report(2024,1,account=>'20000000-0000-0000-0000-000000000001')->'total'->>'classification'='Correcto','justo encima de 0.40');
 reset role;
 select pg_temp.seed('revenue','2024-01-01',1,'[[1,"149.9999999999999999999999999"],[2,"0"]]');
 set local role authenticated;
-select pg_temp.assert_true(public.quarterly_roa_report(2024,1,account=>'20000000-0000-0000-0000-000000000001')->'total'->>'classification'='OK','justo debajo de 0.60');
+select pg_temp.assert_true(public.quarterly_roa_report(2024,1,account=>'20000000-0000-0000-0000-000000000001')->'total'->>'classification'='Correcto','justo debajo de 0.60');
 reset role;
 select pg_temp.seed('revenue','2024-01-01',1,'[[1,"150"],[2,"0"]]');
 set local role authenticated;
-select pg_temp.assert_true(public.quarterly_roa_report(2024,1,account=>'20000000-0000-0000-0000-000000000001')->'total'->>'classification'='OK','0.60 inclusivo');
+select pg_temp.assert_true(public.quarterly_roa_report(2024,1,account=>'20000000-0000-0000-0000-000000000001')->'total'->>'classification'='Correcto','0.60 inclusivo');
 reset role;
 select pg_temp.seed('revenue','2024-01-01',1,'[[1,"150.0000000000000000000000001"],[2,"0"]]');
 set local role authenticated;
-select pg_temp.assert_true(public.quarterly_roa_report(2024,1,account=>'20000000-0000-0000-0000-000000000001')->'total'->>'classification'='Muy bien','umbral sin redondear división ni número binario');
+select pg_temp.assert_true(public.quarterly_roa_report(2024,1,account=>'20000000-0000-0000-0000-000000000001')->'total'->>'classification'='Muy bueno','umbral sin redondear división ni número binario');
 reset role;
 select pg_temp.seed('revenue','2024-01-01',1,'[[1,"-25"],[2,"0"]]');
 set local role authenticated;
@@ -166,6 +167,7 @@ set local role authenticated;
 select pg_temp.assert_true((public.quarterly_roa_report(2024,1,account=>'20000000-0000-0000-0000-000000000001')->'total'->>'roa_percent')::numeric=0,'Revenue cero presente produce ratio cero');
 reset role;
 -- Una foto intermedia ausente no se arrastra ni se divide entre dos.
+update app_private.accounts set service='Advisory' where id='20000000-0000-0000-0000-000000000001';
 select pg_temp.seed('aum','2024-02-01',1,'[[2,"900000"]]');
 set local role authenticated;
 select pg_temp.assert_true(public.quarterly_roa_report(2024,1,account=>'20000000-0000-0000-0000-000000000001')->'total' @>

@@ -46,6 +46,12 @@ export async function verifyAnnualRoaBrowser({page,appOrigin,artifacts}) {
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"comparación entre años sin overflow");
  await page.setViewportSize({width:1440,height:1000});
  await page.goto(appOrigin+base);await page.waitForLoadState("networkidle");
+ const search=page.getByRole('searchbox',{name:'Buscar en la matriz'});
+ await search.fill('Entidad inexistente');
+ await search.press('Enter');
+ await page.getByText('No hay entidades que coincidan con la búsqueda.').waitFor();
+ await page.locator('.annual-search').getByRole('button',{name:'Limpiar'}).click();
+ await page.locator('.annual-matrix tbody tr').first().waitFor();
  await page.getByRole('button',{name:'Comparar entidades',exact:true}).click();
  assert.ok(await page.locator('.annual-comparison-list li').count()>0);
  await page.getByLabel('Comparar por',{exact:true}).selectOption('revenue_usd');
@@ -105,7 +111,8 @@ export async function verifyAnnualRoaBrowser({page,appOrigin,artifacts}) {
  await page.waitForURL(url=>url.searchParams.getAll('cuenta').length===1);await page.waitForLoadState('networkidle');
  await page.waitForFunction(()=>document.querySelectorAll('.annual-matrix tbody tr').length===1);
  assert.equal(await accountChoice.isVisible(),false);
- assert.equal(await filters.locator('.annual-filter-chips a').count(),2);
+ assert.equal(await filters.locator('.annual-filter-chips a').count(),3);
+ assert.equal(await filters.getByRole('link',{name:'Quitar trimestre'}).count(),1);
  const selected=new URL(page.url()).searchParams;
  assert.equal(selected.get('anio'),'2024');
  assert.equal(selected.get('periodo'),'1');

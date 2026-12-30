@@ -1,7 +1,7 @@
 import { readBook, sha256 } from "./read.ts";
 import { decimal } from "./decimal.ts";
 import { LIMITS, type Cell, type Issue, type NumericFormat } from "./contracts.ts";
-import { identifierIssues } from "./identifiers.ts";
+import { identifierIssues, warnIdentifierVariants } from "./identifiers.ts";
 import { prepareHeaders } from "./validate.ts";
 
 export const MASTER_HEADERS = ["Broker", "ACCOUNT", "IP", "IP Des", "NAME", "Owner Name payout", "Fee type", "Adv Fee / Retro", "Status", "Gross anua USD", "Net annual USD", "Payout final REP", "Final REP"];
@@ -65,6 +65,9 @@ export async function prepareMaster(bytes: Uint8Array, filename: string, sheet: 
     if (balance === null) issue ??= "Sin Balance; pendiente.";
     rows.push({ row: r.number, cells, original: r.cells, account: accountCell.value!, numericAccount, balance, annualRate, rateBasisPoints, issue, warnings: checked.warnings.filter(e => e.code !== "numeric_identifier_reviewed") });
   }
+  warnIdentifierVariants(rows.map(row => ({
+    scope: row.cells.Broker ?? "", column: "ACCOUNT", original: row.account, warnings: row.warnings ?? [],
+  })));
   if (!rows.length) throw new Error("El Master Owners no contiene cuentas; no reemplaza publicaciones existentes.");
   return { file: filename, hash: sha256(bytes), sheet: selected.name, balanceHeader, rows, subtotalRows, brokers: [...new Set(rows.map(r => r.cells.Broker ?? ""))] };
 }

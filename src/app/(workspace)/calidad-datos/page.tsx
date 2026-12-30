@@ -44,6 +44,7 @@ export default async function QualityPage({searchParams}:{searchParams:Promise<S
   </section>
   <div className="metric-grid">
    <MetricCard title="Registros controlados" value={String(summaryTotal)} period="Alcance de fuente / custodio / período" note="Granos separados en la tabla. Cobertura no cuenta como un registro financiero."/>
+   <MetricCard title="Servicio pendiente" value={String(report.issue_counts.missing_service??0)} period="Catálogo actual" note={<Link href={qualityHref(filters,{mode:"issues",source:"accounts",issue:"missing_service",offset:0,revision:undefined})}>Revisar clasificación</Link>}/>
    <MetricCard title="Sin correspondencia" value={String(report.issue_counts.unresolved??0)} period="Filas o referencias pendientes" note="Se conservan originales; no se enlazan por nombre ni similitud."/>
    <MetricCard title="Posibles conflictos" value={String(report.issue_counts.identity_conflict??0)} period="Identidad para revisión" note="No acredita duplicidad ni autoriza fusionar cuentas."/>
    <MetricCard title="Cobertura incompleta" value={String(report.issue_counts.period_incomplete??0)} period="Cuenta / mes / fuente" note="Universo observado del trimestre, sin certificar cuentas esperadas ni imputar cero."/>
@@ -64,6 +65,8 @@ export default async function QualityPage({searchParams}:{searchParams:Promise<S
      <h3>{QUALITY_SOURCES[r.source]} · {QUALITY_STAGES[r.stage]} · {r.sheet_name? r.sheet_name+" / fila "+r.row_number:r.period??"Sin período propio"}</h3>
      <p>{custodian(r.custodian_id)} · {r.period??"Sin período propio o identificable"}{r.period_to&&r.period_to!==r.period?" a "+r.period_to:""} · <StatusBadge status={r.status} label={extraStatuses[r.status]}/></p>
      <ul>{r.codes.map(code=><li key={code}>{QUALITY_ISSUES[code]}</li>)}</ul>
+     {r.codes.includes("missing_service")&&<p>Confirmá el servicio en Configuración. La cuenta conserva sus importes en el consolidado.</p>}
+     {r.codes.some(code=>code==="duplicate_aum"||code==="negative_aum")&&<p>Revisá las fotos del mes y el original. Si corresponde, prepará una corrección del alcance publicado.</p>}
      {r.account_id&&<p>Cuenta interna: <code>{r.account_id}</code>. <Link href={"/cuentas/"+r.account_id}>Ver cuenta</Link></p>}
      {r.original!==null&&<JsonDetails value={r.original} title={r.source==="ref"?"Ver referencia publicada":r.source==="master"?"Ver fila y procedencia del snapshot":r.stage==="catalog"||r.stage==="identifier"?"Ver registro y evidencia":"Ver originales y validaciones"}/>}
      {!!r.candidates.length&&<details><summary>Comparar coincidencias exactas acreditadas ({r.candidates.length})</summary>{r.candidates.map(c=><p key={c.account_id+"/"+c.namespace+"/"+c.original}>Literal: <code>{JSON.stringify(c.original)}</code> · namespace {c.namespace} · {custodian(c.custodian_id)} → <code>{c.account_id}</code>. Evidencia: {c.evidence}</p>)}</details>}
@@ -72,6 +75,7 @@ export default async function QualityPage({searchParams}:{searchParams:Promise<S
      {r.source==="master"&&<p><Link href={"/importaciones?modo=master"+(r.review_upload_id&&UUID.test(r.review_upload_id)?"&archivo="+r.review_upload_id:"")}>Revisar Master y sus tasas</Link></p>}
      {r.source==="ref"&&<p>Snapshot publicado: para corregirlo hace falta una revisión versionada del REF con sus fuentes privadas. No se edita esta foto. {r.review_upload_id&&<a href={"/api/importaciones/historicas/"+r.review_upload_id+"?original=1&reference=1"}>Descargar REF original privado</a>}</p>}
      {r.stage==="identifier"&&<p>Compará custodio, namespace y evidencia original. Cambiar relaciones publicadas requiere el dry-run revisado y su reparación versionada; no se fusionan desde este diagnóstico.</p>}
+     {r.source==="accounts"&&r.account_id&&filters.from&&<p><Link href={`/rentabilidad?anio=${filters.from.slice(0,4)}&cuenta=${r.account_id}#meses`}>Ver AUM y Revenue de {filters.from.slice(0,4)}</Link></p>}
      {r.source==="accounts"&&<p><Link href={r.account_id?"/configuracion?entidad=accounts&editar="+r.account_id:"/configuracion?entidad=accounts"}>Revisar cuenta con vista previa y motivo</Link></p>}
      {r.source==="commissions"&&<p><Link href="/comisiones?vista=conciliaciones">Abrir revisión de Comisiones</Link></p>}
      {r.stage==="coverage"&&<p>Revisá la foto de AUM y los movimientos de Revenue del mes. {r.period&&r.account_id&&<Link href={`/rentabilidad?anio=${r.period.slice(0,4)}&periodo=${Math.ceil(Number(r.period.slice(5,7))/3)}&cuenta=${r.account_id}#meses`}>Ver importes conocidos y cobertura de la cuenta</Link>}</p>}

@@ -1,4 +1,5 @@
 import { REFERENCE_PARAMETERS, parseReferenceFilters, type ReferenceFilters, type ReferenceOptions } from "../queries/references.ts";
+import type { AnnualCohort } from "./annual/contracts.ts";
 import { UUID } from "../imports/contracts.ts";
 import { GROUPS, type Group } from "../queries/contracts.ts";
 
@@ -11,11 +12,12 @@ export type RoaParameters = {
   group_by: Group; page_size: number; page_offset: number; expected_revision: string | null;
 };
 export type RoaMetrics = {
+  observed_aum_average_usd?: string | null; matched_roa?: AnnualCohort | null; matched_fee?: AnnualCohort | null;
   key: string; label: string; accounts: number; account_months: number;
   aum_known_sum_usd: string | null; aum_average_divisor: 3; aum_average_usd: string | null;
   revenue_quarter_usd: string | null; roa_numerator: string | null; roa_denominator: string | null;
-  roa_percent: string | null; classification: "Bajo" | "OK" | "Muy bien" | null;
-  calculation_status: "calculable" | "incomplete" | "zero_aum" | "negative_aum" | "no_data" | "open_quarter";
+  roa_percent: string | null; classification: "Bajo" | "Correcto" | "Muy bueno" | "OK" | "Muy bien" | null;
+  calculation_status: "inconsistent" | "calculable" | "incomplete" | "zero_aum" | "negative_aum" | "no_data" | "open_quarter";
   aum_rows: number; aum_values: number; revenue_rows: number; revenue_values: number;
   missing_aum_account_months: number; missing_revenue_account_months: number;
   null_aum_account_months: number; null_revenue_account_months: number;
@@ -32,7 +34,7 @@ export type RoaReport = {
   availability?: import("../queries/availability.ts").Availability;
   reference_filters?: ReferenceFilters | Record<string, never>;
   reference_options?: ReferenceOptions | null;
-  revision: string; formula_version: "quarterly_roa_v1";
+  revision: string; formula_version: "quarterly_roa_v1" | "quarterly_roa_v2";
   period: { year: number; quarter: number; from: string; to: string; closed: boolean };
   filters: Record<string, string | null>; attribution: "month_end";
   dimension_basis: "current_client_and_service_without_history";

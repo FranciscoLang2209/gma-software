@@ -1,6 +1,6 @@
 "use client";
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import type { RoaTrendPoint } from "@/lib/roa/presentation";
+import { quarterValues, type RoaTrendPoint } from "@/lib/roa/presentation";
 import { exact, usd } from "@/lib/queries/presentation";
 
 export function RoaChart({ points, source }: { points: RoaTrendPoint[]; source: "aum_average_usd" | "revenue_quarter_usd" | "roa_percent" }) {
@@ -8,8 +8,13 @@ export function RoaChart({ points, source }: { points: RoaTrendPoint[]; source: 
   const title = source === "aum_average_usd" ? "AUM promedio trimestral" : source === "revenue_quarter_usd" ? "Revenue trimestral" : "ROA anualizado por servicio";
   const coordinate = (value: string | null | undefined) => value != null && Number.isFinite(Number(value)) ? Number(value) : null;
   // Number solo ubica píxeles. No calcula métricas ni categorías financieras.
-  const data = points.map(p => ({ label: p.label, exact: p.total?.[source] ?? null, feeExact: p.advisory?.advisory_fee_percent ?? null,
-    value: coordinate(p.total?.[source]), advisoryExact: p.advisory?.roa_percent ?? null, advisory: coordinate(p.advisory?.roa_percent), fee: coordinate(p.advisory?.advisory_fee_percent) }));
+  const data = points.map(p => {
+    const total = p.total && quarterValues(p.total);
+    const advisory = p.advisory && quarterValues(p.advisory);
+    const value = source === "roa_percent" ? total?.roa : source === "aum_average_usd" ? total?.aum : p.total?.revenue_quarter_usd;
+    return { label: p.label, exact: value, feeExact: advisory?.fee, value: coordinate(value),
+      advisoryExact: advisory?.feeRoa, advisory: coordinate(advisory?.feeRoa), fee: coordinate(advisory?.fee) };
+  });
   return <section className="panel report-section chart-card"><h3>{title}</h3>
     {data.some(p => p.value !== null || (rate && (p.fee !== null || p.advisory !== null))) ? <div className="report-chart" aria-hidden="true">
       <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{ width: 600, height: 260 }}><LineChart data={data} accessibilityLayer={false}>

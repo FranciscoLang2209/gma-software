@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from "fflate";
 import { HEADERS } from "../../imports/contracts.ts";
 import { sumDecimals } from "../../imports/decimal.ts";
-import { ACCOUNT_COHORT_STATUS, ANNUAL_DIMENSIONS, DEFAULT_BROKERAGE_TARGET, MONTH_STATES, accountCoverage, displayedMetric, matrixMetrics, metricCoverage, metricStatus, reportQuarters, roaPeriodLabel, type AnnualAccountMonth, type AnnualReport, type AnnualRoaExclusions } from "./contracts.ts";
+import { ACCOUNT_COHORT_STATUS, ANNUAL_DIMENSIONS, roaBasis, serviceLabel, MONTH_STATES, accountCoverage, displayedMetric, matrixMetrics, metricCoverage, metricStatus, reportQuarters, roaPeriodLabel, type AnnualAccountMonth, type AnnualReport, type AnnualRoaExclusions } from "./contracts.ts";
 
 const xml = (value: string) => value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const column = (index: number): string => index < 26 ? String.fromCharCode(65 + index) : column(Math.floor(index / 26) - 1) + column(index % 26);
@@ -64,7 +64,7 @@ function quarterlySheets(report: AnnualReport) {
     const metric = entity.quarters[q - 1];
     const shown = displayedMetric(metric);
     // El ROA parcial y el desvío con tasa pueden usar poblaciones distintas.
-    const base = metric.roa_percent !== null ? metric : metric.matched_roa;
+    const base = roaBasis(metric);
     const comparable = metric.difference_bps !== null ? metric : metric.matched_fee;
     const revenue = base?.revenue_usd ?? null;
     const values = [shown.aum_average_usd, shown.revenue_usd, shown.roa_percent, shown.fee_percent, shown.difference_bps];
@@ -107,7 +107,7 @@ function detailSheets(report: AnnualReport) {
   const accountMonthly = detail.months.map(m => [
     textCell(m.account_number ?? ""), textCell(m.custodian), textCell(m.period.slice(0, 7)),
     textCell(m.team ?? "Sin asignar"), textCell(m.advisor ?? "Sin asignar"), textCell(m.client ?? "Sin asignar"),
-    textCell(m.service ?? "Sin clasificar"), numberCell(m.aum_usd, 2), numberCell(m.revenue_usd, 2),
+    textCell(serviceLabel(m.service)), numberCell(m.aum_usd, 2), numberCell(m.revenue_usd, 2),
     numberCell(m.aum_rows), numberCell(m.aum_values), numberCell(m.revenue_rows), numberCell(m.revenue_values),
     numberCell(m.annual_rate, 3), textCell(rateStatuses[m.rate_status]), textCell(m.account_id), textCell(m.aum_batch_id ?? ""),
     textCell(m.aum_usd ?? ""), textCell(m.revenue_usd ?? ""), textCell(m.annual_rate ?? ""),
@@ -120,7 +120,7 @@ function detailSheets(report: AnnualReport) {
       textCell(month?.account_number ?? ""), textCell(month?.custodian ?? ""), textCell(m.period.slice(0, 7)),
       numberCell(m.payout_usd, 2), textCell(m.payout_usd ?? ""), textCell(m.account_id), textCell(m.id), textCell(m.batch_id),
       textCell(month?.client ?? "Sin asignar"), textCell(month?.team ?? "Sin asignar"), textCell(month?.advisor ?? "Sin asignar"),
-      textCell(month?.service ?? "Sin clasificar"), textCell(month?.client_key ?? ""),
+      textCell(serviceLabel(month?.service ?? null)), textCell(month?.client_key ?? ""),
     ];
   });
   const sheets: Record<string, Sheet> = {
@@ -161,7 +161,7 @@ function detailSheets(report: AnnualReport) {
       const revenue = included ? sumDecimals(months.flatMap(m => m.revenue_usd ?? [])) : null;
       return [
         textCell(d.label), textCell(d.account_id), numberCell(report.year), textCell(`Q${d.q}`),
-        textCell(d.service ?? "Sin clasificar"), numberCell(d.months),
+        textCell(serviceLabel(d.service)), numberCell(d.months),
         textCell(ACCOUNT_COHORT_STATUS[d.roa_status]), { value: reasons.roa.join("\n"), style: wrapTextStyle },
         textCell(ACCOUNT_COHORT_STATUS[d.fee_status]), { value: reasons.fee.join("\n"), style: wrapTextStyle }, textCell(rateStatuses[d.rate_status]),
         textCell(first?.custodian ?? ""), textCell(first?.client ?? "Sin asignar"), textCell(first?.client_key ?? ""),
@@ -213,18 +213,18 @@ export function buildAnnualWorkbook(report: AnnualReport, matrixOnly = false) {
     ["Filtros (identificadores y base)", JSON.stringify(report.filters)].map(textCell),
     ["Atribución", report.basis === "referencia" ? "REF actual; etiquetas, sin identidades ni vigencias históricas" : "FA/equipo al cierre mensual; cliente y servicio actuales"].map(textCell),
     ["Tolerancia Advisory provisional · bps", report.tolerance_bps, "Pendiente de validación del negocio"].map(textCell),
-    ...(report.formula_version === "annual_roa_v3" ? [["Objetivo Brokerage · %", report.brokerage_target ?? DEFAULT_BROKERAGE_TARGET, "Brokerage agrupa las cuentas fuera de Advisory."].map(textCell)] : []),
+    ["Brokerage", "Bajo < 0,40 % · Correcto de 0,40 % a 0,60 % inclusive · Muy bueno > 0,60 %.", "Solo cuentas clasificadas como Brokerage."].map(textCell),
     ["Metodología", "AUM trimestral comparable = suma de stocks mensuales consolidados /3; Revenue = SUM(Payout broker); ROA trimestral % = Revenue ×1200 / suma de stocks; Fee % = SUM(AUM × tasa anual) ×100 / SUM(AUM); desvío bps = (ROA% − Fee%) ×100."].map(textCell),
     ["Período anualizado", report.filters.quarter ? `Q${report.filters.quarter} ${report.year}` : `${report.period_months} meses desde Q1. Revenue conocido incluye los cuatro trimestres y puede ser parcial.`].map(textCell),
-    ["Cobertura parcial", report.formula_version === "annual_roa_v3"
+    ["Cobertura parcial", ["annual_roa_v3", "annual_roa_v4"].includes(report.formula_version)
       ? "El ROA parcial exige tres fotos válidas y tres publicaciones de Revenue del custodio. Usa el Revenue observado del trimestre, con al menos un movimiento y todos los importes presentes. Los meses sin movimientos siguen visibles. El Fee usa además una tasa publicada."
       : "AUM observado = promedio de los meses con stock conocido. El ROA parcial usa cuentas comparables con tres meses válidos por trimestre. El Fee compara con el ROA de las cuentas que además tienen tasa publicada."].map(textCell),
     ["Tasas", "Versiones publicadas por cuenta/trimestre. Sin historia intratrimestral; no se aplica retroactivamente una tasa actual sin evidencia. Cobertura de cuentas = con alguna tasa en el período; la cobertura por AUM considera cada mes."].map(textCell),
     ["Calidad", "Cobertura esperada sin certificar; datos observados provisionales. Payout broker pendiente de validación económica. Ausencia no es cero. Conjuntos mixtos no comparan ROA total contra Fee Advisory."].map(textCell),
     ["Precisión Excel", "Excel puede limitar los números a 15 dígitos significativos. La hoja Decimales exactos conserva como texto todos los valores SQL sin pérdida; los formatos visuales no cambian los cálculos."].map(textCell),
   ];
-  if (report.filters.matrix_client || report.filters.matrix_red) {
-    info.push(["Filtros de matriz", "Cliente de matriz y bajo objetivo filtran las filas de la hoja trimestral. El consolidado y el detalle de cuenta y movimiento siguen los filtros generales."].map(textCell));
+  if (report.filters.matrix_client || report.filters.matrix_red || report.filters.matrix_search) {
+    info.push(["Filtros de matriz", "La búsqueda, el cliente y el semáforo filtran las filas de la hoja trimestral. El consolidado y el detalle de cuenta y movimiento siguen los filtros generales."].map(textCell));
   }
   if (report.account_detail || matrixOnly) {
     info.push(["Tabla dinámica", "Usá RentabilidadTrimestral con un trimestre por columna. El ROA es la suma de Revenue anualizado base ROA USD dividida por la suma de AUM promedio base ROA USD. Los porcentajes y las filas de totales de la matriz se consultan por separado."].map(textCell));
@@ -248,19 +248,22 @@ export function buildAnnualWorkbook(report: AnnualReport, matrixOnly = false) {
   for (const entity of [report.total, ...(report.services ?? [])]) {
     const m = report.filters.quarter ? entity.quarters[report.filters.quarter - 1] : entity.annual;
     const v = displayedMetric(m);
-    info.push([entity.label, v.aum_average_usd ?? "N/D", v.revenue_usd ?? "N/D", v.roa_percent ?? "N/D", v.fee_percent ?? "N/D", v.difference_bps ?? "N/D", metricStatus(m)].map(textCell));
+    info.push([serviceLabel(entity.label), v.aum_average_usd ?? "N/D", v.revenue_usd ?? "N/D", v.roa_percent ?? "N/D", v.fee_percent ?? "N/D", v.difference_bps ?? "N/D", metricStatus(m)].map(textCell));
+  }
+  if (report.total.annual.has_negative_aum || report.total.quarters.some(q => q.has_negative_aum)) {
+    info.push(["Cobertura de AUM", "Los saldos negativos se conservan en el AUM observado. Si están presentes, el porcentaje de cobertura de esa base queda en N/D."].map(textCell));
   }
   info.push(["Entidad", "Período", "Base comparable", "Cuentas", "Cuenta-meses excluidos", "AUM promedio USD", "Revenue USD", "ROA %", "Fee %", "Desvío bps", "AUM observado cubierto %"].map(textCell));
   for (const entity of [...entities, ...(report.services ?? [])]) {
     const periods = quarters.map(q => [`Q${q}`, entity.quarters[q - 1]] as const);
     for (const [label, m] of report.filters.quarter ? periods : [...periods, ["Anualizado", entity.annual] as const]) {
       for (const [basis, c] of [["ROA parcial", m.matched_roa], ["Advisory con tasa", m.matched_fee]] as const) {
-        if (c) info.push([entity.label, label, basis, String(c.accounts), String(c.excluded_account_months), c.aum_average_usd, c.revenue_usd, c.roa_percent, c.fee_percent ?? "N/D", c.difference_bps ?? "N/D", c.observed_aum_coverage_percent ?? "N/D"].map(textCell));
+        if (c) info.push([serviceLabel(entity.label), label, basis, String(c.accounts), String(c.excluded_account_months), c.aum_average_usd, c.revenue_usd, c.roa_percent, c.fee_percent ?? "N/D", c.difference_bps ?? "N/D", c.observed_aum_coverage_percent ?? "N/D"].map(textCell));
       }
     }
   }
-  info.push(["Mes", "AUM observado USD", "Revenue conocido USD", "Cuentas con AUM válido", "Cuentas sin AUM completo", "Cuentas sin Revenue completo"].map(textCell));
-  for (const m of report.monthly ?? []) info.push([m.period, m.aum_usd ?? "N/D", m.revenue_usd ?? "N/D", String(m.aum_accounts), String(m.missing_aum), String(m.missing_revenue)].map(textCell));
+  info.push(["Mes", "AUM observado USD", "Revenue conocido USD", "Cuentas con AUM válido", "Cuentas sin AUM completo", "Cuentas sin Revenue completo", "Movimientos sin importe"].map(textCell));
+  for (const m of report.monthly ?? []) info.push([m.period, m.aum_usd ?? "N/D", m.revenue_usd ?? "N/D", String(m.aum_accounts), String(m.missing_aum), String(m.missing_revenue), String(m.missing_revenue_amounts ?? "N/D")].map(textCell));
   info.push(["Publicaciones observadas", "Custodio UUID", "Fuente", "Estado"].map(textCell));
   for (const item of report.coverage) info.push([item.period, item.custodian_id, item.source, item.published ? "Publicada · completitud sin confirmar" : "Faltante"].map(textCell));
   const sheets = {
@@ -277,9 +280,10 @@ export function buildRoaExclusionsWorkbook(report: AnnualRoaExclusions) {
   const rows = report.rows.map(row => [
     textCell(row.label), textCell(row.account_id), textCell(`Q${row.q} ${report.year}`),
     { value: accountCoverage(row).roa.join("\n"), style: wrapTextStyle },
+    textCell(serviceLabel(row.service)), numberCell(row.revenue_usd ?? null, 2), textCell(row.revenue_usd ?? ""),
   ]);
   return packWorksheets({
-    "Cuentas excluidas del ROA": flatSheet(["Cuenta", "ID cuenta", "Trimestre", "Motivos de exclusión"], rows, undefined, [36, 38, 15, 60]),
+    "Cuentas excluidas del ROA": flatSheet(["Cuenta", "ID cuenta", "Trimestre", "Motivos de exclusión", "Servicio", "Revenue conocido USD", "Revenue exacto USD"], rows, undefined, [36, 38, 15, 60, 20, 23, 35]),
     "Período y filtros": worksheet([
       ["Período", roaPeriodLabel(report)].map(textCell),
       ["Revisión", report.revision].map(textCell),

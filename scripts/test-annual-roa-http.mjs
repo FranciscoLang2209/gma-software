@@ -181,7 +181,17 @@ export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false
  assert.ok((await (await request('/rentabilidad?anio=2026&cuenta=eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee')).text()).includes('Sin datos para los filtros seleccionados'));
  const quarterPath='/api/rentabilidad/anual?anio=2025&periodo=2&agrupar=custodian';
  const q2=await (await request(quarterPath)).json();
- assert.equal(q2.formula_version,'annual_roa_v3');
+ assert.equal(q2.formula_version,'annual_roa_v4');
+ const brokerage=await (await request(quarterPath+'&servicio=Brokerage')).json();
+ assert.equal(brokerage.year_revenue_usd,'1275');
+ assert.equal(brokerage.total.quarters[1].classification,'Correcto');
+ const unclassified=await (await request(quarterPath+'&servicio=sin_clasificar')).json();
+ assert.equal(unclassified.year_revenue_usd,'3600');
+ assert.equal(unclassified.total.quarters[1].roa_percent,null);
+ const search=await (await request(quarterPath+'&buscar_matriz='+encodeURIComponent(q2.rows[0].label))).json();
+ assert.equal(search.row_count,1);
+ assert.deepEqual(search.total,q2.total);
+ assert.equal((await request(quarterPath.replace('agrupar=custodian','agrupar=total')+'&buscar_matriz=prueba')).status,400);
  assert.equal(q2.monthly.length,3);assert.equal(q2.monthly[0].period,'2025-04-01');
  assert.equal(q2.year_revenue_usd,'4875');
  assert.equal(q2.total.quarters[1].matched_roa.revenue_usd,'1275');

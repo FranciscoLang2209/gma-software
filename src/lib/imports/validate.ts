@@ -14,7 +14,7 @@ import {
 import { decimal, sumDecimals } from "./decimal.ts";
 import { sha256 } from "./read.ts";
 import { textSearchKey, importPeriod } from "../data/normalization.ts";
-import { identifierIssues } from "./identifiers.ts";
+import { identifierIssues, warnIdentifierVariants, type IdentifierReview } from "./identifiers.ts";
 const issue = (code: string, message: string, column?: string): Issue => ({
   code,
   message,
@@ -78,6 +78,7 @@ export function prepare(book: Book, o: Options, sourceReview?: SourceReview, add
     fingerprints = new Set<string>(),
     accounts = new Set<string>();
   const keys = new Map<string, PreparedRow[]>();
+  const references: IdentifierReview[] = [];
   let duplicateRows = 0,
     missingValues = 0;
   const index = (key: string, row: PreparedRow) =>
@@ -159,6 +160,8 @@ export function prepare(book: Book, o: Options, sourceReview?: SourceReview, add
           : ["ACCOUNT"];
     for (const h of identifiers) {
       const checked = identifierIssues(get(h), h, review?.numericIdentifiersAsWritten);
+      const original = text(h);
+      if (original?.trim()) references.push({ scope: o.custodianId, column: h, original, warnings: rowWarnings });
       rowErrors.push(...checked.errors);
       rowWarnings.push(...checked.warnings);
     }
@@ -231,6 +234,7 @@ export function prepare(book: Book, o: Options, sourceReview?: SourceReview, add
       );
     rows.push(row);
   }
+  warnIdentifierVariants(references);
   if (!rows.length)
     errors.push(
       issue(

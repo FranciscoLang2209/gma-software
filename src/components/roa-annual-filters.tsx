@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@radix-ui/themes";
 import { Select } from "./ui/select";
-import { ANNUAL_DIMENSIONS, ANNUAL_FILTERS, ANNUAL_REFERENCE_FILTERS, DEFAULT_BROKERAGE_TARGET, DEFAULT_TOLERANCE_BPS, FILTER_LABELS, annualHref, mergeAnnualOptions, type AnnualReport } from "@/lib/roa/annual/contracts";
+import { ANNUAL_DIMENSIONS, ANNUAL_FILTERS, ANNUAL_REFERENCE_FILTERS, DEFAULT_TOLERANCE_BPS, FILTER_LABELS, annualHref, mergeAnnualOptions, type AnnualReport } from "@/lib/roa/annual/contracts";
 import { textSearchKey } from "@/lib/data/normalization";
 
 function MultiChoice({ name, options, selected, emptyLabel, onChange, disabled }: { name: keyof typeof ANNUAL_FILTERS; options: { id: string; label: string }[]; selected: string[]; emptyLabel?: string; onChange: (value: string[]) => void; disabled?: boolean }) {
@@ -97,9 +97,9 @@ export function AnnualRoaFilters({ query, report }: { query: string; report?: An
       </label>)}</div>
       <small>Los años comparten trimestre y filtros generales.</small>
     </details>
-    {filter("equipo")}
-    {filter("custodio")}
     {filter("servicio")}
+    {filter("custodio")}
+    {filter("equipo")}
     <details className="annual-advanced">
       <summary>Más filtros</summary>
       <div className="annual-advanced-fields">
@@ -108,15 +108,15 @@ export function AnnualRoaFilters({ query, report }: { query: string; report?: An
         {filter("comercial")}
         <div>
           <label>Tolerancia Advisory · bps<input name="tolerancia" type="number" min="0" max="100" step="0.01" value={params.get("tolerancia") ?? DEFAULT_TOLERANCE_BPS} onChange={e => update("tolerancia", e.target.value)} /></label>
-          <small>5 bps provisional, pendiente de validación.</small>
+          <small>Margen de comparación con el Fee anual.</small>
         </div>
-        <label>Objetivo Brokerage · %<input name="objetivo" type="number" min="0" max="100" step="0.01" value={params.get("objetivo") ?? DEFAULT_BROKERAGE_TARGET} onChange={e => update("objetivo", e.target.value)} /></label>
       </div>
       <small>Las selecciones de un mismo filtro se combinan con O, y entre filtros con Y. Equipo, FA y cliente usan la foto REF de la consulta.</small>
     </details>
     <div className="report-actions"><Button type="submit" disabled={pending} highContrast>{pending ? "Consultando…" : "Aplicar filtros"}</Button><a href="/rentabilidad">Limpiar filtros</a></div>
   </form><p className="annual-filter-status" role="status">{message}</p>
   {report && <div className="annual-filter-chips" aria-label="Filtros activos">
+    {report.filters.quarter && <Link href={annualHref(new URLSearchParams(query), { periodo: null })} aria-label="Quitar trimestre">Q{report.filters.quarter} ×</Link>}
     {Object.entries(ANNUAL_FILTERS).flatMap(([name, dimension]) => {
       const applied = new URLSearchParams(query);
       const ids = applied.getAll(name);
@@ -146,13 +146,22 @@ export function AnnualRoaGrouping({ query, report }: { query: string; report: An
     Agrupar por
     <Select aria-label="Agrupar por" value={group} disabled={pending} onChange={event => {
       const next = event.target.value;
-      navigate({ agrupar: next, ...(next !== "client" ? { cliente_matriz: null } : {}), ...(next === "total" ? { fuera_objetivo: null } : {}) });
+      navigate({ agrupar: next, buscar_matriz: null, ...(next !== "client" ? { cliente_matriz: null } : {}), ...(next === "total" ? { fuera_objetivo: null } : {}) });
     }}>
       {Object.entries(ANNUAL_DIMENSIONS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </Select>
   </label>
+  {group !== "total" && <form className="annual-search" onSubmit={event => {
+    event.preventDefault();
+    const value = String(new FormData(event.currentTarget).get("buscar_matriz") ?? "").trim();
+    navigate({ buscar_matriz: value || null });
+  }}>
+    <input type="search" aria-label="Buscar en la matriz" placeholder="Buscar en la matriz" name="buscar_matriz" maxLength={100} defaultValue={report.filters.matrix_search} />
+    <button type="submit" disabled={pending}>Buscar</button>
+    {report.filters.matrix_search && <button type="button" disabled={pending} onClick={() => navigate({ buscar_matriz: null })}>Limpiar</button>}
+  </form>}
   <MultiChoice name="cliente" options={clients} disabled={pending} emptyLabel={report.reference_snapshot ? undefined : "Todavía no hay una foto REF publicada."} selected={report.filters.matrix_client ? [report.filters.matrix_client] : []} onChange={entries => {
-    navigate({ agrupar: "client", cliente_matriz: entries.at(-1) ?? null, ...(report.reference_snapshot ? { foto_ref: report.reference_snapshot } : {}) });
+    navigate({ agrupar: "client", buscar_matriz: null, cliente_matriz: entries.at(-1) ?? null, ...(report.reference_snapshot ? { foto_ref: report.reference_snapshot } : {}) });
   }} />
   <label className="annual-target-filter"><input type="checkbox" checked={params.has("fuera_objetivo")} disabled={pending}
     onChange={event => navigate({ agrupar: group === "total" ? "client" : group, fuera_objetivo: event.target.checked ? "1" : null })} /> Solo bajo objetivo</label>

@@ -21,7 +21,8 @@ export function roaNotice(report:RoaReport):DataNotice|null {
  const status=report.total.calculation_status;
  if(status==="no_data")return emptyNotice(report.availability);
  if(status==="calculable")return null;
- const reasons={incomplete:"Faltan fotos mensuales, registros Revenue o importes. Se necesitan las tres fotos y los flujos del trimestre para calcular el ROA.",open_quarter:"El trimestre todavía está abierto. El ROA y su clasificación permanecen N/D hasta su cierre.",zero_aum:"El AUM promedio es cero: no permite dividir para calcular el ROA. Los importes conocidos se conservan.",negative_aum:"Hay una base AUM negativa. Se conserva el ajuste y el ROA permanece N/D; revisá la cobertura y los originales con el administrador."};
+ if(report.total.matched_roa)return {code:"incomplete",title:"ROA parcial",message:`La base comparable incluye ${report.total.matched_roa.accounts} cuentas. Revisá los importes utilizados y los faltantes por mes.`};
+ const reasons={inconsistent:"Hay más de una foto por cuenta y mes. Revisá la importación y las correspondencias.",incomplete:"Faltan fotos mensuales, registros Revenue o importes. Se necesitan las tres fotos y los flujos del trimestre para calcular el ROA.",open_quarter:"El trimestre todavía está abierto. El ROA y su clasificación permanecen N/D hasta su cierre.",zero_aum:"El AUM promedio es cero: no permite dividir para calcular el ROA. Los importes conocidos se conservan.",negative_aum:"Hay una base AUM negativa. Se conserva el ajuste y el ROA permanece N/D; revisá la cobertura y los originales con el administrador."};
  return {code:status==="incomplete"?"incomplete":"insufficient",title:status==="incomplete"?"El trimestre tiene cobertura incompleta":"No hay una base suficiente para calcular el ROA",message:reasons[status]};
 }
 export function feeReason(metric:RoaMetrics) {

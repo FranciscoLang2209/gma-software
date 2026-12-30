@@ -5,19 +5,28 @@ import { AnnualRoaCharts } from "./roa-annual-chart";
 import { AnnualRoaExclusionsScreen } from "./roa-annual-exclusions";
 import { MetricCard } from "./metric-card";
 import { EmptyState } from "./empty-state";
-import { ACCOUNT_COHORT_STATUS, ANNUAL_DIMENSIONS, ANNUAL_FILTERS, ANNUAL_REFERENCE_FILTERS, DEFAULT_BROKERAGE_TARGET, ROA_EXCLUSIONS_VIEW, ROA_MATRIX_XLSX, accountCoverage, annualHref, annualScreenSearch, comparisonYearParameters, comparisonYears, displayedMetric, includesAdvisory, matrixMetrics, mergeAnnualOptions, metricCoverage, metricStatus, parseAnnualParameters, reportQuarters, roaPeriodLabel, type AnnualAccountDiagnostic, type AnnualEntity, type AnnualMetric, type AnnualReport } from "@/lib/roa/annual/contracts";
+import { ACCOUNT_COHORT_STATUS, ANNUAL_DIMENSIONS, ANNUAL_FILTERS, ANNUAL_REFERENCE_FILTERS, roaBasis, serviceLabel, ROA_EXCLUSIONS_VIEW, ROA_MATRIX_XLSX, accountCoverage, annualHref, annualScreenSearch, comparisonYearParameters, comparisonYears, displayedMetric, includesAdvisory, matrixMetrics, mergeAnnualOptions, metricCoverage, metricStatus, parseAnnualParameters, reportQuarters, roaPeriodLabel, type AnnualAccountDiagnostic, type AnnualEntity, type AnnualMetric, type AnnualReport } from "@/lib/roa/annual/contracts";
 import { queryAnnualRoa } from "@/lib/roa/annual/server";
 import { roaFailure } from "@/lib/roa/server";
 import { dateLabel, exact, monthLabel, percent, usd, usdRounded, type Search } from "@/lib/queries/presentation";
 import { clearReferenceFilters } from "@/lib/queries/references";
 import { AddeparPending } from "./addepar-pending";
 
+const accountCount = (count: number) => `${count} ${count === 1 ? "cuenta" : "cuentas"}`;
+function aumCoverage(metric: AnnualMetric) {
+  const covered = metric.matched_roa?.observed_aum_coverage_percent;
+  if (covered != null) return `${percent(covered)} del AUM observado`;
+  return metric.has_negative_aum
+    ? "Cobertura de AUM sin porcentaje por saldos negativos"
+    : "Cobertura de AUM sin base válida";
+}
+
 const bps = (value: string | null) => value === null ? "N/D" : `${exact(value)} bps`;
 
 function Coverage({ metric: m }: { metric: AnnualMetric }) {
   return <><p>{metricCoverage(m)}</p>
-    {m.roa_percent === null && m.matched_roa && <p>Base del ROA parcial: AUM promedio de {usd(m.matched_roa.aum_average_usd)}, {percent(m.matched_roa.observed_aum_coverage_percent)} del AUM observado, y Revenue conocido de {usd(m.matched_roa.revenue_usd)}. {Boolean(m.matched_roa.revenue_gap_months) && <>{m.matched_roa.revenue_gap_months} cuenta-meses con publicación de Revenue y sin movimientos de la cuenta.</>}</p>}
-    {m.matched_fee && <p>Base con tasa publicada: {m.matched_fee.accounts} cuentas, ROA comparable {percent(m.matched_fee.roa_percent)}, AUM promedio {usd(m.matched_fee.aum_average_usd)} y Revenue {usd(m.matched_fee.revenue_usd)}.</p>}<p>Cobertura de cuentas con alguna tasa: {percent(m.rate_account_coverage_percent)}. Cobertura de AUM con tasa: {percent(m.rate_aum_coverage_percent)}.</p>{m.has_negative_aum && <p>Incluye fotos AUM negativas. La comparación Advisory requiere bases no negativas.</p>}</>;
+    {m.roa_percent === null && m.matched_roa && <p>Base del ROA parcial: AUM promedio de {usd(m.matched_roa.aum_average_usd)}, y Revenue conocido de {usd(m.matched_roa.revenue_usd)}. {aumCoverage(m)}. {Boolean(m.matched_roa.revenue_gap_months) && <>{m.matched_roa.revenue_gap_months} cuenta-meses con publicación de Revenue y sin movimientos de la cuenta.</>}</p>}
+    {m.matched_fee && <p>Base con tasa publicada: {accountCount(m.matched_fee.accounts)}, ROA comparable {percent(m.matched_fee.roa_percent)}, AUM promedio {usd(m.matched_fee.aum_average_usd)} y Revenue {usd(m.matched_fee.revenue_usd)}.</p>}<p>Cobertura de cuentas con alguna tasa: {percent(m.rate_account_coverage_percent)}. Cobertura de AUM con tasa: {percent(m.rate_aum_coverage_percent)}.</p>{m.has_negative_aum && <p>Incluye fotos AUM negativas. La comparación Advisory requiere bases no negativas.</p>}</>;
 }
 function AccountCoverage({ diagnostic }: { diagnostic: AnnualAccountDiagnostic }) {
   const reasons = accountCoverage(diagnostic);
@@ -40,13 +49,13 @@ function Matrix({ report, params }: { report: AnnualReport; params: URLSearchPar
   const fromMonth = String((quarters[0] - 1) * 3 + 1).padStart(2, "0");
   const toMonth = String(quarters[quarters.length - 1] * 3).padStart(2, "0");
   const metrics = matrixMetrics(report);
-  const format = { aum_average_usd: usd, revenue_usd: usd, roa_percent: percent, fee_percent: percent, difference_bps: bps };
+  const format = { aum_average_usd: usdRounded, revenue_usd: usdRounded, roa_percent: percent, fee_percent: percent, difference_bps: bps };
   const row = (entity: AnnualEntity, total = false) => {
     const filter = Object.entries(ANNUAL_FILTERS).find(([, dimension]) => dimension === report.group_by)?.[0];
     const referenceGroup = filter && ANNUAL_REFERENCE_FILTERS.includes(filter);
     const snapshot = referenceGroup ? report.reference_snapshot : params.get("foto_ref");
     const drillDown = filter && !total && (!referenceGroup || snapshot)
-      ? annualHref(params, { [filter]: [entity.key], agrupar: "account", foto_ref: snapshot, cliente_matriz: null, fuera_objetivo: null }) + "#matriz" : null;
+      ? annualHref(params, { [filter]: [entity.key], agrupar: "account", foto_ref: snapshot, cliente_matriz: null, buscar_matriz: null, fuera_objetivo: null }) + "#matriz" : null;
     return <tr key={total ? "consolidated-total" : entity.key} className={total ? "annual-total" : undefined}><th scope="row">
       {drillDown ? <Link href={drillDown}>{entity.label}<small>Profundizar →</small></Link> : total ? "Total consolidado" : entity.label}
       {report.group_by === "account" && !total && <Link href={`/cuentas/${entity.key}?desde=${report.year}-${fromMonth}&hasta=${report.year}-${toMonth}`}>Detalle mensual de la cuenta</Link>}
@@ -59,6 +68,7 @@ function Matrix({ report, params }: { report: AnnualReport; params: URLSearchPar
       return <td key={`${metric.key}-${q}`} className={metric.key === "roa_percent" ? `annual-semantic is-${shown.color}` : "money"} title={metricCoverage(m)}>
         {format[metric.key](shown[metric.key])}
         {metric.key === "aum_average_usd" && m.aum_average_usd === null && shown.aum_average_usd !== null && <small>Observado · {m.aum_months}/{m.months} meses</small>}
+        {metric.key === "roa_percent" && m.roa_percent === null && m.matched_roa && <small>Base {accountCount(m.matched_roa.accounts)}</small>}
         {metric.key === "roa_percent" && <small>{metricStatus(m)}{shown.color !== "gray" && ` · ${shown.classification}`}{m.difference_bps === null && m.matched_fee?.difference_bps != null && " · base con tasa"}</small>}
         {metric.key === "fee_percent" && m.matched_fee && <small>ROA comparable {percent(m.matched_fee.roa_percent)}</small>}
       </td>;
@@ -67,7 +77,7 @@ function Matrix({ report, params }: { report: AnnualReport; params: URLSearchPar
   return <div className="table-scroll annual-matrix" role="region" aria-label="Matriz financiera por trimestre" tabIndex={0}><table className="data-table"><caption className="sr-only">{ANNUAL_DIMENSIONS[report.group_by]} · {report.year}. Importes USD; porcentajes anuales y desvíos en bps. Orden y exportación usan todas las entidades filtradas.</caption><thead>
     <tr><th rowSpan={2} scope="col">Entidad · {ANNUAL_DIMENSIONS[report.group_by]}<Link href={annualHref(params, { orden: "label", direccion: report.sort_by === "label" && report.sort_direction === "asc" ? "desc" : "asc" })}>Ordenar por nombre</Link></th>{metrics.map(metric => <th key={metric.key} colSpan={quarters.length} scope="colgroup">{metric.label}</th>)}</tr>
     <tr>{metrics.flatMap(metric => quarters.map(q => { const sort = `${metric.sort}_q${q}`; return <th key={`${metric.key}-${q}`} scope="col" aria-sort={report.sort_by === sort ? report.sort_direction === "asc" ? "ascending" : "descending" : undefined}>{metric.sort ? <Link aria-label={`Ordenar ${metric.label} Q${q}`} href={annualHref(params, { orden: sort, direccion: report.sort_by === sort && report.sort_direction === "asc" ? "desc" : "asc" }) + "#matriz"}>Q{q}{report.sort_by === sort ? report.sort_direction === "asc" ? " ↑" : " ↓" : " ↕"}</Link> : `Q${q}`}</th>; }))}</tr>
-  </thead><tbody>{report.group_by !== "total" && report.rows.map(entity => row(entity))}{!report.rows.length && <tr><td colSpan={1 + metrics.length * quarters.length}>{report.filters.matrix_red ? "Ninguna entidad bajo objetivo para esta selección." : "Sin filas para esta selección."}</td></tr>}</tbody><tfoot>{row(report.total, true)}</tfoot></table></div>;
+  </thead><tbody>{report.group_by !== "total" && report.rows.map(entity => row(entity))}{!report.rows.length && <tr><td colSpan={1 + metrics.length * quarters.length}>{report.filters.matrix_search ? "No hay entidades que coincidan con la búsqueda." : report.filters.matrix_red ? "Ninguna entidad bajo objetivo para esta selección." : "Sin filas para esta selección."}</td></tr>}</tbody><tfoot>{row(report.total, true)}</tfoot></table></div>;
 }
 
 function YearComparison({ reports, params, quarterly }: {
@@ -130,6 +140,7 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
   const period = roaPeriodLabel(report);
   const aumPeriod = quarter ? period : String(report.year);
   const observedAum = report.observed_aum_average_usd ?? shown.aum_average_usd;
+  const comparable = roaBasis(a);
   const serviceMetric = (entity: AnnualEntity) => quarter ? entity.quarters[quarter - 1] : entity.annual;
   const advisoryEntity = report.services?.find(service => service.key === "Advisory");
   const advisory = advisoryEntity ? serviceMetric(advisoryEntity) : a;
@@ -139,6 +150,12 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
   const monthly = report.monthly ?? [];
   const observedMonths = monthly.filter(m => m.aum_usd !== null).length;
   const unclassified = report.quality.unclassified_accounts;
+  const missingPayouts = report.quality.missing_revenue_amounts ?? 0;
+  const revenueMonths = monthly.filter(m => m.revenue_usd !== null).length;
+  const partialYear = !quarter && report.period_months < 12;
+  const selectedUnclassified = report.filters.service?.includes("sin_clasificar");
+  const showAdvisory = includesAdvisory(report);
+  const unclassifiedUrl = annualHref(params, { servicio: "sin_clasificar", agrupar: "account", cliente_matriz: null, buscar_matriz: null, fuera_objetivo: null });
   const aumAvailable = monthly.length ? `AUM disponible en ${observedMonths} de ${monthly.length} meses` : "Cobertura observada";
   return <>
     <div className="annual-toolbar">
@@ -153,32 +170,44 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
         : report.quality.state === "no_published_data" ? "Elegí un período con publicaciones financieras." : "Revisá las selecciones o quitá un filtro para ampliar la consulta."}
     </EmptyState> : <>
       <section className="panel annual-notice" aria-label="Cobertura del reporte">
-        <div><strong>{aumAvailable}</strong>
-          {unclassified > 0 && <p>Brokerage incluye {unclassified} {unclassified === 1 ? "cuenta observada sin servicio identificado" : "cuentas observadas sin servicio identificado"} en la clasificación de origen.</p>}
-          {a.roa_percent === null && a.matched_roa && <p>El ROA parcial usa {a.matched_roa.accounts} {a.matched_roa.accounts === 1 ? "cuenta comparable" : "cuentas comparables"}. Quedan fuera {a.matched_roa.excluded_account_months} cuenta-meses del conjunto observado.</p>}
-          <p>Rentabilidad provisional. La conciliación contable de Payout broker está pendiente.</p>
+        <div className="annual-coverage-summary">
+          <strong>{aumAvailable}</strong>
+          <strong>Revenue en {revenueMonths} de {monthly.length} meses</strong>
+          <span>{accountCount(report.quality.observed_accounts ?? a.accounts)} con datos</span>
+          {unclassified > 0 && <Link href={unclassifiedUrl}>{unclassified} sin clasificar{report.filters.service && !selectedUnclassified ? " fuera del filtro" : ""}</Link>}
         </div>
+        {missingPayouts > 0 && <p>{missingPayouts} {missingPayouts === 1 ? "movimiento sin importe" : "movimientos sin importe"} en {monthly.filter(m => m.missing_revenue_amounts).map(m => monthLabel(m.period)).join(", ")}. El Revenue incluye los importes conocidos.</p>}
+        {partialYear && <p>{report.period_months ? `El ROA usa ${period}. Los importes observados abarcan el año seleccionado.` : "Todavía no hay trimestres cerrados con datos."}</p>}
+        {a.matched_roa && a.roa_percent === null && <p>ROA parcial sobre {accountCount(a.matched_roa.accounts)} · {aumCoverage(a)}.
+          {a.observed_quarters !== undefined && <> · {a.matched_roa.account_months / 3} de {a.observed_quarters} registros trimestrales incluidos.</>}
+        </p>}
         <div className="annual-coverage-actions">
           <a href="#meses">Ver cobertura mensual</a>
-          {report.group_by !== "account" && <Link href={annualHref(params, { agrupar: "account", cliente_matriz: null, fuera_objetivo: null }) + "#matriz"}>Ver bases de ROA y Fee por cuenta</Link>}
+          {report.group_by !== "account" && <Link href={annualHref(params, { agrupar: "account", cliente_matriz: null, buscar_matriz: null, fuera_objetivo: null }) + "#matriz"}>Ver bases de ROA y Fee por cuenta</Link>}
           {admin && <Link href={`/calidad-datos?desde=${monthly[0]?.period.slice(0, 7) ?? report.year + "-01"}&hasta=${monthly.at(-1)?.period.slice(0, 7) ?? report.year + "-12"}`}>Revisar calidad de datos</Link>}
         </div>
       </section>
       <div className="metric-grid annual-metrics" id="indicadores-roa">
         <MetricCard title="AUM promedio observado" value={usdRounded(observedAum)} period={aumPeriod} note={monthly.length ? `${observedMonths} de ${monthly.length} meses con valores` : "Stocks mensuales consolidados"} primary />
-        <MetricCard title="Revenue conocido" value={usdRounded(report.year_revenue_usd)} period={quarter ? period : String(report.year)} note="Payout broker en USD · cobertura observada" />
+        <MetricCard title="Revenue conocido" value={usdRounded(report.year_revenue_usd)} period={quarter ? period : String(report.year)} note={missingPayouts ? `Payout broker · ${missingPayouts} sin importe` : "Payout broker · USD"} />
         <MetricCard title={report.period_months === 12 ? "ROA anual" : "ROA anualizado"} value={percent(shown.roa_percent)} period={period} note={<>
-          <span>{metricStatus(a)}</span>
+          <span>{metricStatus(a)}{shown.color !== "gray" && ` · ${shown.classification}`}</span>
           <Link className="roa-exclusion-link" href={annualHref(params, { vista: ROA_EXCLUSIONS_VIEW, revision: report.revision })}>Ver cuentas fuera de la base</Link>
         </>} />
-        {includesAdvisory(report) && <><MetricCard title="Advisory Fee ponderado" value={percent(fee.fee_percent)} period={period} note={advisory.matched_fee ? `${advisory.matched_fee.accounts} cuentas · ROA comparable ${percent(advisory.matched_fee.roa_percent)}` : "Tasas publicadas para el período"} /><MetricCard title="Desvío Advisory" value={bps(fee.difference_bps)} period={period} note={advisory.matched_fee?.classification ?? fee.classification} /></>}
+        {showAdvisory && <><MetricCard title="Advisory Fee ponderado" value={percent(fee.fee_percent)} period={period} note={advisory.matched_fee ? `${accountCount(advisory.matched_fee.accounts)} · ROA comparable ${percent(advisory.matched_fee.roa_percent)}` : "Requiere tasas vigentes y base comparable"} /><MetricCard title="Desvío Advisory" value={bps(fee.difference_bps)} period={period} note={fee.difference_bps !== null ? fee.classification : "Sin base con tasa para comparar"} /></>}
       </div>
+      {comparable && <div className="annual-basis" aria-label="Importes utilizados para calcular el ROA">
+        <strong>Base del ROA · {period}</strong>
+        <span>AUM promedio <b>{usdRounded(comparable.aum_average_usd)}</b></span>
+        <span>Revenue <b>{usdRounded(comparable.revenue_usd)}</b></span>
+        <span>{accountCount(comparable.accounts)}</span>
+      </div>}
       <AnnualRoaCharts report={report} />
-      {(report.services?.length ?? 0) > 1 && <section className="panel report-section"><h2>Rentabilidad por servicio</h2>
+      {(report.services?.length ?? 0) > 1 && <section className="panel report-section"><h2>Rentabilidad por servicio</h2><p>{period} · {partialYear ? "Importes y ROA de los trimestres cerrados." : "Importes observados y ROA sobre bases comparables."}</p>
         <div className="table-scroll annual-detail-table"><table className="data-table"><thead><tr><th scope="col">Servicio</th><th scope="col">AUM promedio</th><th scope="col">Revenue del período</th><th scope="col">ROA</th>{advisoryEntity && <><th scope="col">Fee comparable</th><th scope="col">Desvío</th></>}</tr></thead>
           <tbody>{report.services?.map(service => {
             const m = serviceMetric(service), v = displayedMetric(m);
-            return <tr key={service.key}><th scope="row"><Link href={annualHref(params, { servicio: service.key })}>{service.key === "sin_clasificar" ? "Sin clasificar" : service.label}</Link></th><td>{usd(v.aum_average_usd)}</td><td>{usd(v.revenue_usd)}</td><td>{percent(v.roa_percent)}<small>{metricStatus(m)}</small></td>{advisoryEntity && <><td>{percent(v.fee_percent)}</td><td>{bps(v.difference_bps)}</td></>}</tr>;
+            return <tr key={service.key}><th scope="row"><Link href={annualHref(params, { servicio: service.key })}>{serviceLabel(service.label)}</Link></th><td>{usdRounded(v.aum_average_usd)}</td><td>{usdRounded(v.revenue_usd)}</td><td className={`annual-semantic is-${v.color}`}>{percent(v.roa_percent)}<small>{metricStatus(m)}{v.color !== "gray" && ` · ${v.classification}`}</small></td>{advisoryEntity && <><td>{percent(v.fee_percent)}</td><td>{bps(v.difference_bps)}</td></>}</tr>;
           })}</tbody></table></div>
       </section>}
       <section className="panel report-section" id="matriz">
@@ -191,14 +220,14 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
           <AnnualRoaGrouping query={params.toString()} report={{ ...report, options }} />
         </div>
         {report.filters.matrix_red && <p>Incluye entidades con al menos un trimestre en rojo. Para comparar entidades mixtas con su objetivo, elegí Advisory o Brokerage en los filtros generales.</p>}
-        {(report.filters.matrix_red || report.filters.matrix_client) && <p>El total consolidado conserva los filtros generales.</p>}
+        {(report.filters.matrix_red || report.filters.matrix_client || report.filters.matrix_search) && <p>El total consolidado conserva los filtros generales.</p>}
         {report.group_by === "account" && report.account_diagnostics && <p>Abrí «Bases de ROA y Fee» en cada cuenta para ver qué meses o tasas limitan su participación en la base comparable.</p>}
         <Matrix report={report} params={params} />
         <nav className="import-pagination" aria-label="Paginación anual">{report.offset > 0 && <Link href={annualHref(params, { offset: String(Math.max(0, report.offset - report.limit)), revision: report.revision }) + "#matriz"}>Anterior</Link>}<span>{report.rows.length ? `${report.offset + 1}–${report.offset + report.rows.length} de ${report.row_count}` : "Sin filas en esta página"}</span>{report.offset + report.limit < report.row_count && <Link href={annualHref(params, { offset: String(report.offset + report.limit), revision: report.revision }) + "#matriz"}>Siguiente</Link>}</nav>
       </section>
       <section className="panel report-section" id="meses"><h2>Cobertura y metodología</h2>
-        {monthly.length > 0 && <details open><summary>Disponibilidad por mes</summary><div className="table-scroll annual-detail-table"><table className="data-table"><thead><tr><th scope="col">Mes</th><th scope="col">AUM observado</th><th scope="col">Revenue conocido</th><th scope="col">Cuentas sin foto válida</th><th scope="col">Cuentas sin Revenue completo</th></tr></thead>
-          <tbody>{monthly.map(m => <tr key={m.period}><th scope="row">{monthLabel(m.period)}</th><td>{usd(m.aum_usd)}</td><td>{usd(m.revenue_usd)}</td><td>{m.missing_aum}</td><td>{m.missing_revenue}</td></tr>)}</tbody></table></div></details>}
+        {monthly.length > 0 && <details open><summary>Disponibilidad por mes</summary><div className="table-scroll annual-detail-table"><table className="data-table"><thead><tr><th scope="col">Mes</th><th scope="col">AUM observado</th><th scope="col">Revenue conocido</th><th scope="col">Cuentas sin foto válida</th><th scope="col">Cuentas sin Revenue completo</th><th scope="col">Movimientos sin importe</th></tr></thead>
+          <tbody>{monthly.map(m => <tr key={m.period}><th scope="row">{monthLabel(m.period)}</th><td>{usd(m.aum_usd)}</td><td>{usd(m.revenue_usd)}</td><td>{m.missing_aum}</td><td>{m.missing_revenue}</td><td>{m.missing_revenue_amounts ?? "N/D"}</td></tr>)}</tbody></table></div></details>}
         {!Object.values(ANNUAL_FILTERS).some(key => report.filters[key]?.length) &&
           !["client", "advisor", "team"].some(key => key in (report.filters.reference ?? {})) &&
           <AddeparPending supabase={supabase} months={monthly} />}
@@ -206,7 +235,8 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
           <p>El AUM observado promedia los stocks mensuales conocidos. Un mes sin foto queda fuera del promedio. Las fotos ausentes por cuenta dejan el stock del mes como parcial.</p>
           <p>El ROA trimestral anualiza el Revenue multiplicándolo por cuatro y lo divide por el AUM promedio. El ROA anualizado de varios trimestres usa las bases consolidadas y el factor 12 dividido por los meses incluidos. Se exige al menos una base comparable en cada trimestre del período. Los trimestres abiertos muestran importes observados.</p>
           <p>El ROA parcial requiere tres fotos no negativas, saldo promedio positivo y las tres publicaciones mensuales de Revenue del custodio. Usa los movimientos con importe del trimestre y muestra los meses sin movimientos. El Fee pondera el AUM de la población con tasa válida. El desvío compara el ROA de esa población con el Fee, en bps.</p>
-          <p>Brokerage incluye todas las cuentas fuera de Advisory en este reporte. El objetivo Brokerage es {percent(report.brokerage_target ?? DEFAULT_BROKERAGE_TARGET)}. Advisory usa el Fee publicado y una tolerancia de {exact(report.tolerance_bps)} bps. La cobertura esperada y la comparabilidad económica de Payout broker con el Fee siguen pendientes de validación.</p>
+          <p>Brokerage incluye únicamente cuentas con ese servicio. Bajo por debajo de 0,40 %, Correcto entre 0,40 % y 0,60 % inclusive y Muy bueno por encima de 0,60 %. El semáforo usa el valor sin redondear.</p>
+          <p>Advisory usa el Fee publicado y una tolerancia provisional de {exact(report.tolerance_bps)} bps. Payout broker es el ingreso operativo del reporte. La cobertura esperada y su equivalencia económica con el Fee requieren confirmación.</p>
           <p>{report.basis === "referencia" ? "Equipo, FA y cliente usan etiquetas de la foto REF publicada actual." : "Equipo y FA se atribuyen al cierre mensual. Cliente y servicio provienen de la clasificación actual."} Las tasas corresponden a versiones publicadas por trimestre.</p>
         </details>
         <details><summary>Bases y faltantes de cada indicador</summary><strong>{period}</strong><Coverage metric={a} />{!quarter && quarters.map(q => <div key={q}><h3>Q{q} {report.year}</h3><Coverage metric={report.total.quarters[q - 1]} /></div>)}</details>

@@ -3,6 +3,7 @@ import type { Search } from "../queries/presentation.ts";
 
 export const ROA_FILTERS = { custodio: "Custodio", equipo: "Equipo", comercial: "Comercial", cliente: "Cliente", cuenta: "Cuenta" } as const;
 export const ROA_STATUS: Record<RoaMetrics["calculation_status"], string> = {
+  inconsistent: "Fotos AUM en conflicto",
   calculable: "Calculable · provisional", incomplete: "Cobertura incompleta", zero_aum: "AUM promedio cero",
   negative_aum: "AUM promedio negativo", no_data: "Sin registros incluidos", open_quarter: "Trimestre abierto",
 };
@@ -10,6 +11,20 @@ export const FEE_STATUS: Record<RoaMetrics["advisory_fee_status"], string> = {
   not_applicable: "No aplicable a este conjunto", verified_reference: "Referencia publicada comparable",
   obsolete: "Referencia obsoleta · requiere revisión", insufficient_coverage: "Ponderación no disponible · revisar AUM y tasas",
 };
+export function quarterValues(m: RoaMetrics) {
+  const partial = m.roa_percent === null ? m.matched_roa : null;
+  const fee = m.advisory_difference_pp === null ? m.matched_fee : null;
+  return {
+    aum: m.aum_average_usd ?? m.observed_aum_average_usd,
+    roa: m.roa_percent ?? partial?.roa_percent,
+    fee: m.advisory_fee_percent ?? fee?.fee_percent,
+    feeRoa: fee?.roa_percent ?? m.roa_percent,
+    classification: fee?.classification ?? partial?.classification ?? m.classification,
+    color: fee?.color ?? partial?.color,
+    status: partial ? "ROA parcial" : ROA_STATUS[m.calculation_status],
+  };
+}
+
 export function roaScreenParameters(search: Search) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(search)) {

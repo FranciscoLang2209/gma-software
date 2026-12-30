@@ -24,6 +24,8 @@ values('96000000-0000-0000-0000-000000000003',
 
 set local role authenticated;
 select public.quality_report('{}') q \gset
+select pg_temp.assert_true((public.quality_report('{"issue":"missing_service"}')->>'row_count')::integer>0,'servicio sin clasificar en catálogo');
+select pg_temp.assert_true((public.quality_report('{"issue":"duplicate_aum"}')->>'row_count')::integer=0,'no confundir movimientos legítimos con fotos duplicadas');
 select pg_temp.assert_true((:'q'::jsonb->'issue_counts'->>'identity_conflict')::integer=2,'dos aliases candidatos, sin mezclar otro custodio');
 select pg_temp.assert_true((:'q'::jsonb->'issue_counts'->>'period_incomplete')::integer>0,'cobertura observada distingue ausencia');
 select pg_temp.assert_true((select (v->>'records')::integer=11 and (v->>'related_percent')::numeric=100 from jsonb_array_elements(:'q'::jsonb->'summaries')v where v->>'source'='aum' and v->>'stage'='published'),'AUM activo relacionado sin multiplicar aliases');

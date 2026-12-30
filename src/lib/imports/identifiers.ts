@@ -1,4 +1,4 @@
-import { inspectAccountIdentifier } from "../data/normalization.ts";
+import { inspectAccountIdentifier, textSearchKey } from "../data/normalization.ts";
 import type { Cell, Issue } from "./contracts.ts";
 
 // El consentimiento sólo admite el número literal; nunca recupera ceros o dígitos.
@@ -21,4 +21,33 @@ export function identifierIssues(cell: Cell, column: string, numericAsWritten = 
   if (inspected.edgeWhitespace || inspected.invisibleCharacters)
     warnings.push(add("identifier_format_review", "Cuenta con espacios en los extremos o caracteres invisibles. Revisá el literal y sus correspondencias; no se recorta, limpia ni une automáticamente."));
   return { errors, warnings };
+}
+
+/** Diagnóstico por ámbito. La clave de búsqueda jamás se usa para vincular cuentas. */
+export type IdentifierReview = {
+  scope: string; column: string; original: string; warnings: Issue[];
+};
+
+export function warnIdentifierVariants(entries: Iterable<IdentifierReview>) {
+  const groups = new Map<string, Map<string, IdentifierReview[]>>();
+  for (const entry of entries) {
+    const { scope, column, original } = entry;
+    const key = JSON.stringify([scope, column, textSearchKey(original)]);
+    const variants = groups.get(key) ?? new Map<string, IdentifierReview[]>();
+    const occurrences = variants.get(original) ?? [];
+    occurrences.push(entry);
+    variants.set(original, occurrences);
+    groups.set(key, variants);
+  }
+  for (const variants of groups.values()) {
+    if (variants.size < 2) continue;
+    for (const occurrences of variants.values()) {
+      for (const { column, warnings } of occurrences) {
+        warnings.push({
+          code: "identifier_variant", column,
+          message: "Hay literales distintos con la misma clave de búsqueda. Revisá el custodio y la equivalencia antes de vincularlos.",
+        });
+      }
+    }
+  }
 }
