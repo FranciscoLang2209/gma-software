@@ -1,5 +1,14 @@
 # App Papá — Decisiones y pendientes
 
+## Excel de Rentabilidad — 2026-12-30
+
+El cálculo trimestral de ROA se exporta con sus dos importes de base y una
+fórmula de Excel. El desvío usa el ROA de las cuentas con tasa cuando la
+comparación es parcial. La matriz conserva los resultados publicados. La
+tabla trimestral excluye el consolidado cuando hay desglose para evitar
+duplicar importes en tablas dinámicas. La tabla por cuenta usa los estados
+de inclusión de la selección general. [Contrato](annual-roa.md#exportación)
+
 ## REF automático en Rentabilidad — 2026-12-16
 
 La pantalla anual usa la última versión publicada del REF y elimina el

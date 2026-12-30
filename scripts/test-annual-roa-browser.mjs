@@ -60,6 +60,11 @@ export async function verifyAnnualRoaBrowser({page,appOrigin,artifacts}) {
  await page.getByRole('link',{name:'Exportar Excel con la base completa',exact:true}).click();
  const download=await downloadEvent;assert.equal(download.suggestedFilename(),'gma-rentabilidad-2024-base-completa.xlsx');
  assert.equal(await download.failure(),null);
+ const matrixEvent=page.waitForEvent('download');
+ await page.getByRole('link',{name:'Descargar matriz en Excel',exact:true}).click();
+ const matrixFile=await matrixEvent;
+ assert.equal(matrixFile.suggestedFilename(),'gma-rentabilidad-2024-matriz.xlsx');
+ assert.equal(await matrixFile.failure(),null);
  await page.getByRole('link',{name:'Ver bases de ROA y Fee por cuenta',exact:true}).click();
  await page.waitForURL(url=>url.searchParams.get('agrupar')==='account');
  const diagnoses=page.locator('.annual-matrix tbody details').filter({has:page.getByText('Bases de ROA y Fee',{exact:true})}).first();

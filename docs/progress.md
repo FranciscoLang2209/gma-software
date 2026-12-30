@@ -1,5 +1,17 @@
 # App Papá — Progreso
 
+## Descargas de Rentabilidad y ROA — 2026-12-30
+
+Se agregó **Descargar matriz en Excel** junto a la matriz trimestral. La
+base completa y la descarga de matriz incluyen la tabla de Excel
+`RentabilidadTrimestral` con las fórmulas del ROA, Revenue anualizado y
+desvío. La base completa incluye además `BasesPorCuenta` para agrupar por
+cuenta, cliente, custodio, equipo o FA. Se verificaron ambas descargas
+en local con datos sintéticos. Queda pendiente el despliegue.
+[Uso](annual-roa.md#exportación) · [Validación](validation.md)
+
+Próximo prompt. «Implementá el segundo cambio de Rentabilidad y ROA».
+
 ## REF automático en Rentabilidad — 2026-12-16
 
 Se quitó el selector de base. Equipo, FA y cliente se toman automáticamente

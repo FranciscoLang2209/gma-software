@@ -53,6 +53,7 @@ La revisión cambia al publicar/corregir datos, tasas, referencias u opciones.
 | `tolerancia` | 0–100 bps, dos decimales; inicial 5, provisional y configurable por consulta. Se incluye en revisión, UI y Excel. |
 | `formato=xlsx` | Exporta todas las entidades en un solo snapshot SQL, hasta 10.000. Con `agrupar=account` incluye también el detalle mensual y hasta 100.000 movimientos de Revenue. Si se supera un límite, devuelve 413 y pide acotar filtros. |
 | `formato=xlsx-completo` | Descarga la base publicada de la selección para cualquier agrupación. Incluye hasta 10.000 entidades y cuentas y hasta 100.000 movimientos. Para administradores agrega las 29 columnas de origen de los movimientos publicados. |
+| `formato=xlsx-matriz` | Descarga la matriz y su cálculo trimestral para todas las páginas, hasta 10.000 entidades. Usa la consulta del reporte, incluso al agrupar por cuenta. |
 
 Se conservan también filtros REF heredados (`ref_snapshot`, `ref_cliente`,
 `ref_comercial`, `ref_equipo`). Las opciones excluyen su propio filtro para permitir
@@ -112,7 +113,8 @@ cuenta; para el anual la cobertura de AUM contempla cada trimestre disponible.
 
 ## Exportación
 
-XLSX OOXML empaquetado con fflate existente, sin fórmulas ni vínculos externos.
+XLSX OOXML empaquetado con fflate. Las fórmulas de cálculo se generan en el
+exportador con referencias locales. Los textos de origen se tratan como literales.
 Hojas: Rentabilidad (encabezados agrupados, formatos USD/%, bps, colores,
 paneles inmovilizados y total), Cobertura y método (año/base/filtros/agrupación,
 revisión, período, tolerancia, estados por entidad/trimestre y publicaciones
@@ -121,6 +123,30 @@ incluso las que comienzan con `=`, se escriben como texto. Excel puede limitar
 sus celdas numéricas a 15 dígitos significativos; la tercera hoja conserva el valor
 original del reporte. Los ceros se exportan como números y N/D como texto.
 La descarga enlazada desde UI exige su revisión; si cambian datos devuelve 409.
+
+**Descargar matriz en Excel** abre el libro en Rentabilidad y agrega la tabla
+trimestral, Cobertura y método y Decimales exactos. Conserva el orden, los
+filtros de matriz y el consolidado de los filtros generales. El libro omite
+el detalle mensual, los movimientos y las columnas de origen.
+
+Ambas descargas de la pantalla incluyen la tabla de Excel
+`RentabilidadTrimestral`. Cada fila corresponde a una entidad y un trimestre.
+El consolidado aparece en esa tabla únicamente al elegir Consolidado general.
+Las columnas T y U contienen el AUM promedio y el Revenue de la base de ROA.
+En el ROA parcial corresponden a la población comparable. La columna V
+anualiza el Revenue de la base multiplicándolo por cuatro. G divide V por T.
+El desvío en I usa el ROA comparable con Fee de W y la tasa de H. Los
+resultados publicados se guardan junto con las fórmulas. La clasificación y
+los decimales exactos corresponden a la revisión descargada.
+
+Para una tabla dinámica, usá Trimestre en columnas y la entidad en filas.
+El campo calculado de ROA divide la suma de Revenue anualizado base ROA USD
+por la suma de AUM promedio base ROA USD en cada trimestre. Para desglosar
+la selección general por cuenta, cliente, custodio, equipo o FA, la base
+completa ofrece `BasesPorCuenta`. El ROA por trimestre se obtiene con
+12 × suma de Revenue base ROA USD / suma de AUM mensual base ROA USD.
+Las cuentas fuera de la base tienen esos importes vacíos. Los cambios de
+equipo o FA dentro del trimestre figuran como «Varios en el trimestre».
 
 **Exportar Excel con la base completa** conserva la agrupación, el año o trimestre,
 los filtros aplicados y la revisión de la pantalla. El archivo incluye todas las

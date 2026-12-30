@@ -7,6 +7,7 @@ export const ANNUAL_FILTERS = { equipo: "team", custodio: "custodian", comercial
 export const ANNUAL_REFERENCE_FILTERS = ["equipo", "comercial", "cliente"];
 export const ROA_EXCLUSIONS_VIEW = "exclusiones-roa";
 export const ROA_EXCLUSIONS_XLSX = "xlsx-exclusiones";
+export const ROA_MATRIX_XLSX = "xlsx-matriz";
 export const FILTER_LABELS = { equipo: "Equipo comercial", custodio: "Custodio", comercial: "Financial Advisor (FA)", cuenta: "Cuenta", cliente: "Cliente", servicio: "Tipo de servicio" } as const;
 export const STATUS_LABELS = { calculable: "Calculable · provisional", incomplete: "Datos incompletos", zero_aum: "AUM igual a cero", negative_aum: "AUM negativo", no_data: "Sin datos", open_quarter: "Trimestre abierto" } as const;
 export type AnnualGroup = keyof typeof ANNUAL_DIMENSIONS;
@@ -220,7 +221,7 @@ export function parseAnnualParameters(params: URLSearchParams): AnnualParameters
   const view = params.get("vista");
   const format = params.get("formato");
   if (view !== null && view !== ROA_EXCLUSIONS_VIEW) throw new Error("Vista de Rentabilidad inválida.");
-  if (format !== null && (view === ROA_EXCLUSIONS_VIEW ? format !== ROA_EXCLUSIONS_XLSX : format !== "xlsx" && format !== "xlsx-completo"))
+  if (format !== null && (view === ROA_EXCLUSIONS_VIEW ? format !== ROA_EXCLUSIONS_XLSX : !["xlsx", "xlsx-completo", ROA_MATRIX_XLSX].includes(format)))
     throw new Error("Formato no permitido para esta vista.");
   const year = integer("anio", 1900, 9998);
   comparisonYears(params, year);
@@ -287,4 +288,16 @@ export function includesAdvisory(report: AnnualReport) {
 
 export function reportQuarters(report: AnnualReport) {
   return report.filters.quarter ? [report.filters.quarter] : [1, 2, 3, 4];
+}
+
+export function matrixMetrics(report: AnnualReport) {
+  const fee = includesAdvisory(report) && (report.services?.length ?? 1) === 1;
+  const metrics = [
+    { key: "aum_average_usd", label: "AUM promedio · USD", sort: "aum" },
+    { key: "revenue_usd", label: "Revenues · USD", sort: "revenue" },
+    { key: "roa_percent", label: "ROA anualizado", sort: "roa" },
+    { key: "fee_percent", label: "Advisory Fee anual", sort: "fee" },
+    { key: "difference_bps", label: "Desvío · bps", sort: "difference" },
+  ] as const;
+  return fee ? metrics : metrics.slice(0, 3);
 }

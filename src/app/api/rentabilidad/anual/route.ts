@@ -1,6 +1,6 @@
 import { getAccess } from "@/lib/auth/access";
 import { privateHeaders, reply } from "@/lib/imports/server";
-import { ROA_EXCLUSIONS_VIEW, ROA_EXCLUSIONS_XLSX, parseAnnualParameters } from "@/lib/roa/annual/contracts";
+import { ROA_EXCLUSIONS_VIEW, ROA_EXCLUSIONS_XLSX, ROA_MATRIX_XLSX, parseAnnualParameters } from "@/lib/roa/annual/contracts";
 import { queryAnnualRoa, queryAnnualRoaExclusions } from "@/lib/roa/annual/server";
 import { buildAnnualWorkbook, buildRoaExclusionsWorkbook } from "@/lib/roa/annual/workbook";
 import { roaFailure } from "@/lib/roa/server";
@@ -25,9 +25,10 @@ export async function GET(request: Request) {
   catch (error) { return reply({ error: error instanceof Error ? error.message : "Filtros inválidos." }, 400); }
   const format = params.get("formato");
   const complete = format === "xlsx-completo";
+  const matrix = format === ROA_MATRIX_XLSX;
   const exclusionsExcel = format === ROA_EXCLUSIONS_XLSX;
-  const excel = complete || format === "xlsx" || exclusionsExcel;
-  const byAccount = excel && parameters.group_by === "account";
+  const excel = complete || matrix || format === "xlsx" || exclusionsExcel;
+  const byAccount = excel && !matrix && parameters.group_by === "account";
   const detail = complete && access.role === "admin" ? "with-source" : complete || byAccount ? "published" : undefined;
   if (excel) { parameters.page_size = 10000; parameters.page_offset = 0; }
   try {
@@ -54,6 +55,7 @@ export async function GET(request: Request) {
       if (data.account_detail.movements === null) return reply({ error: "La exportación supera 100.000 movimientos de Revenue. Acotá los filtros para descargar el detalle completo." }, 413);
       if (detail === "with-source" && !data.account_detail.includes_source_columns) return reply({ error: "Las columnas de origen no están disponibles." }, 503);
     }
-    return workbookResponse(buildAnnualWorkbook(data), `gma-rentabilidad-${data.year}${complete ? "-base-completa" : byAccount ? "-por-cuenta" : ""}.xlsx`);
+    const suffix = matrix ? "-matriz" : complete ? "-base-completa" : byAccount ? "-por-cuenta" : "";
+    return workbookResponse(buildAnnualWorkbook(data, matrix), `gma-rentabilidad-${data.year}${suffix}.xlsx`);
   } catch { return reply({ error: "No se pudo generar el reporte anual. Reintentá." }, 503); }
 }

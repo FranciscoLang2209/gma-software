@@ -5,7 +5,7 @@ import { AnnualRoaCharts } from "./roa-annual-chart";
 import { AnnualRoaExclusionsScreen } from "./roa-annual-exclusions";
 import { MetricCard } from "./metric-card";
 import { EmptyState } from "./empty-state";
-import { ACCOUNT_COHORT_STATUS, ANNUAL_DIMENSIONS, ANNUAL_FILTERS, ANNUAL_REFERENCE_FILTERS, DEFAULT_BROKERAGE_TARGET, ROA_EXCLUSIONS_VIEW, accountCoverage, annualHref, annualScreenSearch, comparisonYearParameters, comparisonYears, displayedMetric, includesAdvisory, mergeAnnualOptions, metricCoverage, metricStatus, parseAnnualParameters, reportQuarters, roaPeriodLabel, type AnnualAccountDiagnostic, type AnnualEntity, type AnnualMetric, type AnnualReport } from "@/lib/roa/annual/contracts";
+import { ACCOUNT_COHORT_STATUS, ANNUAL_DIMENSIONS, ANNUAL_FILTERS, ANNUAL_REFERENCE_FILTERS, DEFAULT_BROKERAGE_TARGET, ROA_EXCLUSIONS_VIEW, ROA_MATRIX_XLSX, accountCoverage, annualHref, annualScreenSearch, comparisonYearParameters, comparisonYears, displayedMetric, includesAdvisory, matrixMetrics, mergeAnnualOptions, metricCoverage, metricStatus, parseAnnualParameters, reportQuarters, roaPeriodLabel, type AnnualAccountDiagnostic, type AnnualEntity, type AnnualMetric, type AnnualReport } from "@/lib/roa/annual/contracts";
 import { queryAnnualRoa } from "@/lib/roa/annual/server";
 import { roaFailure } from "@/lib/roa/server";
 import { dateLabel, exact, monthLabel, percent, usd, usdRounded, type Search } from "@/lib/queries/presentation";
@@ -39,13 +39,8 @@ function Matrix({ report, params }: { report: AnnualReport; params: URLSearchPar
   }
   const fromMonth = String((quarters[0] - 1) * 3 + 1).padStart(2, "0");
   const toMonth = String(quarters[quarters.length - 1] * 3).padStart(2, "0");
-  const hasFee = !report.services ? includesAdvisory(report) : report.services.length === 1 && includesAdvisory(report);
-  const metrics: { key: "aum_average_usd" | "revenue_usd" | "roa_percent" | "fee_percent" | "difference_bps"; label: string; sort: string; format: (value: string | null) => string }[] = [
-    { key: "aum_average_usd", label: "AUM promedio · USD", sort: "aum", format: usd },
-    { key: "revenue_usd", label: "Revenues · USD", sort: "revenue", format: usd },
-    { key: "roa_percent", label: "ROA anualizado", sort: "roa", format: percent },
-    ...(hasFee ? [{ key: "fee_percent" as const, label: "Advisory Fee anual", sort: "fee", format: percent }, { key: "difference_bps" as const, label: "Desvío · bps", sort: "difference", format: (v: string | null) => v === null ? "N/D" : `${exact(v)} bps` }] : []),
-  ];
+  const metrics = matrixMetrics(report);
+  const format = { aum_average_usd: usd, revenue_usd: usd, roa_percent: percent, fee_percent: percent, difference_bps: bps };
   const row = (entity: AnnualEntity, total = false) => {
     const filter = Object.entries(ANNUAL_FILTERS).find(([, dimension]) => dimension === report.group_by)?.[0];
     const referenceGroup = filter && ANNUAL_REFERENCE_FILTERS.includes(filter);
@@ -62,7 +57,7 @@ function Matrix({ report, params }: { report: AnnualReport; params: URLSearchPar
     </th>{metrics.flatMap(metric => quarters.map(q => {
       const m = entity.quarters[q - 1], shown = displayedMetric(m);
       return <td key={`${metric.key}-${q}`} className={metric.key === "roa_percent" ? `annual-semantic is-${shown.color}` : "money"} title={metricCoverage(m)}>
-        {metric.format(shown[metric.key])}
+        {format[metric.key](shown[metric.key])}
         {metric.key === "aum_average_usd" && m.aum_average_usd === null && shown.aum_average_usd !== null && <small>Observado · {m.aum_months}/{m.months} meses</small>}
         {metric.key === "roa_percent" && <small>{metricStatus(m)}{shown.color !== "gray" && ` · ${shown.classification}`}{m.difference_bps === null && m.matched_fee?.difference_bps != null && " · base con tasa"}</small>}
         {metric.key === "fee_percent" && m.matched_fee && <small>ROA comparable {percent(m.matched_fee.roa_percent)}</small>}
@@ -140,6 +135,7 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
   const advisory = advisoryEntity ? serviceMetric(advisoryEntity) : a;
   const fee = displayedMetric(advisory);
   const exportUrl = annualHref(params, { comparar: null, formato: "xlsx-completo", revision: report.revision }, "/api/rentabilidad/anual");
+  const matrixUrl = annualHref(params, { comparar: null, formato: ROA_MATRIX_XLSX, revision: report.revision }, "/api/rentabilidad/anual");
   const monthly = report.monthly ?? [];
   const observedMonths = monthly.filter(m => m.aum_usd !== null).length;
   const unclassified = report.quality.unclassified_accounts;
@@ -187,7 +183,11 @@ export async function AnnualRoaScreen({ search, supabase, admin }: { search: Sea
       </section>}
       <section className="panel report-section" id="matriz">
         <div className="roa-section-heading annual-matrix-heading">
-          <div><h2>Matriz de rentabilidad trimestral</h2><small>{report.row_count} entidades</small></div>
+          <div>
+            <h2>Matriz de rentabilidad trimestral</h2>
+            <small>{report.row_count} entidades</small>
+            <a className="annual-export" href={matrixUrl}>Descargar matriz en Excel</a>
+          </div>
           <AnnualRoaGrouping query={params.toString()} report={{ ...report, options }} />
         </div>
         {report.filters.matrix_red && <p>Incluye entidades con al menos un trimestre en rojo. Para comparar entidades mixtas con su objetivo, elegí Advisory o Brokerage en los filtros generales.</p>}

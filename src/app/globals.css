@@ -1203,6 +1203,7 @@ footer { color: var(--gma-muted); }
 .annual-comparison-list { max-height: 140px; overflow: auto; font-size: 11px; }
 .annual-matrix-heading { flex-wrap: wrap; margin-bottom: 14px; }
 .annual-matrix-heading small { display: block; margin-top: 4px; color: var(--gma-muted); }
+.annual-matrix-heading .annual-export { margin-top: 8px; }
 .annual-matrix-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 20px; }
 .annual-matrix-controls .annual-multiselect { min-width: 140px; }
 .annual-target-filter { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; font-size: 13px; }

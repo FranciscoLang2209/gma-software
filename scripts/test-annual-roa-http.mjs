@@ -112,6 +112,8 @@ export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false
  const refMonthly=await readSheet(refBook,'Por cuenta y mes');
  const refDiagnostics=await readSheet(refBook,'Bases ROA y Fee por cuenta');
  assert.equal(refDiagnostics.length,3,'la base comparable incluye ambas cuentas aunque la pantalla esté paginada');
+ assert.equal(refDiagnostics.slice(1).reduce((sum,row)=>sum+row[18],0),450);
+ assert.deepEqual(refDiagnostics.slice(1).map(row=>row[13]).sort(),['1','2']);
  assert.ok(refDiagnostics.slice(1).every(row=>row[3]==='Q1' && row[6]==='Incluida' && row[8]==='Incluida'));
  assert.equal(refQuarters.length,3,'las dos cuentas se exportan aunque la página tenga una');
  assert.equal(refMonthly.length,7);
@@ -193,6 +195,20 @@ export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false
  const quarterTotal=quarterExact.find(row=>row[0]==='Total consolidado · todas las entidades');
  assert.equal(quarterTotal[1],'Q2');
  assert.equal(quarterTotal[4],q2.total.quarters[1].matched_roa.roa_percent);
+ const q2Full=await request(quarterPath+'&formato=xlsx-completo&revision='+q2.revision);
+ assert.equal(q2Full.status,200);
+ const q2Book=Buffer.from(await q2Full.arrayBuffer());
+ const q2Base=await readSheet(q2Book,'Bases ROA y Fee por cuenta');
+ assert.equal(q2Base.slice(1).reduce((sum,row)=>sum+row[18],0),1275);
+ assert.ok(q2Base.some(row=>row[6]==='Fuera de la base' && row[17]===null && row[18]===null));
+ const q2Summary=await readSheet(q2Book,'Por custodio y trimestre');
+ assert.equal(q2Summary.slice(1).reduce((sum,row)=>sum+row[5],0),4875);
+ assert.equal(q2Summary.slice(1).reduce((sum,row)=>sum+row[20],0),1275);
+ assert.equal(q2Summary.slice(1).reduce((sum,row)=>sum+row[21],0),5100);
+ assert.deepEqual(q2Summary.slice(1).map(row=>row[16]??""),q2.rows.map(row=>{
+   const metric=row.quarters[1];
+   return metric.roa_percent??metric.matched_roa?.roa_percent??"";
+ }));
  const quarterHTML=await (await request(quarterPath.replace('/api/rentabilidad/anual','/rentabilidad'))).text();
  assert.ok(quarterHTML.includes('ROA parcial')&&quarterHTML.includes('AUM disponible en 3 de 3 meses'));
  const matrixClientParams=`anio=2024&comparar=2025&periodo=1&base=referencia&foto_ref=${snapshot}&agrupar=client&cliente_matriz=1&fuera_objetivo=1&tolerancia=3`;
@@ -207,6 +223,21 @@ export async function verifyAnnualRoa({request,appOrigin,sql,keepReference=false
  assert.equal(matrixClientRows.length,2);
  assert.equal(matrixClientRows[1][1],'1');
  const comparisonHTML=await (await request('/rentabilidad?'+matrixClientParams)).text();
+ const matrixLink=comparisonHTML.match(/href="([^"]+)"[^>]*>Descargar matriz en Excel</)?.[1].replaceAll('&amp;','&');
+ assert.ok(matrixLink);
+ const matrixParams=new URL(matrixLink,appOrigin).searchParams;
+ assert.equal(matrixParams.get('revision'),matrixClient.revision);
+ assert.equal(matrixParams.get('cliente_matriz'),'1');
+ assert.equal(matrixParams.get('fuera_objetivo'),'1');
+ assert.equal(matrixParams.has('comparar'),false);
+ const matrixFile=await request(matrixLink,true);
+ assert.equal(matrixFile.status,200);
+ const matrixBook=Buffer.from(await matrixFile.arrayBuffer());
+ assert.doesNotMatch(strFromU8(unzipSync(matrixBook)['xl/workbook.xml']),/Movimientos|Columnas de origen|Por cuenta y mes/);
+ const matrixSheet=await readSheet(matrixBook,'Rentabilidad');
+ assert.deepEqual(matrixSheet.slice(3).map(row=>row[2]),[150,450]);
+ assert.deepEqual(await readSheet(matrixBook,'Por cliente y trimestre'),matrixClientRows);
+ assert.equal((await request(matrixLink.replace(/revision=[a-f\d]+/,'revision='+'a'.repeat(32)))).status,409);
  assert.match(comparisonHTML.replaceAll('<!-- -->',''), /Ver matriz de 2025/);
  assert.match(comparisonHTML, /Comparación trimestral entre años/);
  const cardPath='/rentabilidad?anio=2026&periodo=1&agrupar=client&limite=1&equipo=sin_asignar&foto_ref='+snapshot

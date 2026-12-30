@@ -1,5 +1,20 @@
 # Validación — evidencia local y pendientes
 
+## Exportaciones de Rentabilidad — 2026-12-30
+
+En local pasaron lint, typecheck, build y 106 pruebas unitarias. El arnés
+anual HTTP con PostgreSQL temporal y Chrome verificó descargas, paginación,
+filtros, revisión, permisos y vistas de 1440 y 390 px. En un trimestre con
+USD 4.875 observados, la base comparable usó USD 1.275 y anualizó USD 5.100.
+Se comprobó la coincidencia de los ROA exactos por custodio con la API.
+
+Se reabrieron los XLSX sintéticos con read-excel-file y Artifact Tool. En
+memoria se creó una tabla dinámica por cliente y trimestre, se verificaron
+las sumas de ambas bases y se recalculó el ROA al modificar el Revenue.
+Con AUM cero o Revenue vacío el resultado quedó vacío. La verificación
+se limitó a datos sintéticos y herramientas locales, sin Excel de escritorio
+ni despliegue.
+
 ## Reporte anual de ROA — 2026-12-11
 
 103/103 unitarias y lint/typecheck/build correctos. Suite SQL completa correcta,

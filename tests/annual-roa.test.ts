@@ -89,6 +89,40 @@ test("XLSX por cliente conserva las columnas de origen como texto y deja los imp
   const [, month] = await readSheet(bytes, "Por cuenta y mes");
   assert.deepEqual([month[0], month[7], month[8], month[20]], ["000123", 0, null, "1"]);
   const files = unzipSync(bytes);
-  assert.match(strFromU8(files["xl/worksheets/sheet1.xml"]), /<autoFilter ref="A1:S5"/);
+  assert.match(strFromU8(files["xl/tables/table1.xml"]), /<autoFilter ref="A1:AB5"/);
+  assert.match(strFromU8(files["xl/worksheets/sheet1.xml"]), /<tablePart .*?r:id="rId1"/);
   assert.doesNotMatch(strFromU8(files["xl/worksheets/sheet4.xml"]), /<f[\s>]/);
+});
+
+test("Matriz Excel: ROA parcial, desvío sobre base con tasa y ceros numéricos", async () => {
+  const report = syntheticAnnualReport();
+  const entity = report.rows[0];
+  const base = {
+    accounts: 2, excluded_accounts: 1, account_months: 6, excluded_account_months: 3,
+    aum_average_usd: "100000", revenue_usd: "125", roa_percent: "0.5",
+    observed_aum_coverage_percent: "50", fee_percent: null, difference_bps: null,
+    color: "gray" as const, classification: "Sin comparación",
+  };
+  entity.quarters[0] = {
+    ...entity.quarters[0], status: "incomplete", aum_average_usd: null, observed_aum_average_usd: "200000",
+    revenue_usd: "500", roa_percent: null, fee_percent: null, difference_bps: null,
+    matched_roa: base, matched_fee: { ...base, accounts: 1, aum_average_usd: "50000", revenue_usd: "75",
+      roa_percent: "0.6", fee_percent: "0.58", difference_bps: "2", color: "green", classification: "En objetivo" },
+  };
+  const bytes = Buffer.from(buildAnnualWorkbook(report, true));
+  const files = unzipSync(bytes);
+  const summary = strFromU8(files["xl/worksheets/sheet4.xml"]);
+  assert.match(summary, /<f>.*?V2\/T2\)<\/f><v>0.005<\/v>/);
+  assert.match(summary, /<f>.*?U2\*4\)<\/f><v>500<\/v>/);
+  assert.match(summary, /<f>.*?\(W2-H2\)\*10000.*?<\/f><v>2<\/v>/);
+  const [, partial, zero, missing] = await readSheet(bytes, "Por cuenta y trimestre");
+  assert.deepEqual(partial.slice(4, 9), [200000, 500, 0.005, 0.0058, 2]);
+  assert.deepEqual(partial.slice(19, 28), [100000, 125, 500, 0.006, "Parcial", 2, 3, "100000", "125"]);
+  assert.equal(zero[6], 0);
+  assert.equal(zero[21], 0);
+  assert.equal(missing[6], null);
+  assert.equal(missing[19], null);
+  assert.equal(missing[21], null);
+  const matrix = await readSheet(bytes, "Rentabilidad");
+  assert.deepEqual([matrix[3][1], matrix[3][5], matrix[3][9]], [200000, 500, 0.005]);
 });
